@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+        xmlns='http://www.ehcache.org/v3'
+        xsi:schemaLocation="http://www.ehcache.org/v3 https://www.ehcache.org/schema/ehcache-core.xsd">
+    <persistence directory="./cache" />
+    <!-- Default cache template -->
+    <cache-template name="default-ttl">
+        <expiry>
+            <ttl unit="minutes">1</ttl>
+        </expiry>
+        <!-- 配置缓存的层和容量。 -->
+        <resources>
+            <!--堆内内存可以放 500 个条目-->
+            <heap unit="entries">500</heap>
+            <!-- 对于堆外存储，我们配置了10MB 的容量。 -->
+            <offheap unit="MB">10</offheap>
+            <!-- 作为磁盘缓存，我们配置了20mb 磁盘缓存必须始终具有比堆缓存更高的内存容量，否则应用程序在解析XML文件时在应用程序启动时抛出异常。 -->
+            <disk persistent="true" unit="MB">64</disk>
+        </resources>
+    </cache-template>
+
+    <cache alias="CACHE_1MIN" uses-template="default-ttl" />
+    <cache alias="CACHE_5MIN" uses-template="default-ttl">
+        <expiry>
+            <ttl unit="minutes">5</ttl>
+        </expiry>
+    </cache>
+
+    <cache alias="CACHE_1DAY" uses-template="default-ttl">
+        <expiry>
+            <ttl unit="days">1</ttl>
+        </expiry>
+    </cache>
+
+    <cache alias="CACHE_5SEC" uses-template="default-ttl">
+        <expiry>
+            <ttl unit="seconds">5</ttl>
+        </expiry>
+    </cache>
+
+    <cache alias="CACHE_1HOUR" uses-template="default-ttl">
+        <expiry>
+            <ttl unit="hours">1</ttl>
+        </expiry>
+    </cache>
+
+</config>
