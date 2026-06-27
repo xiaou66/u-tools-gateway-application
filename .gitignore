@@ -4,6 +4,13 @@ target/
 !**/src/test/**/target/
 .kotlin
 
+### Local Environment ###
+# 本地环境变量文件可能包含数据库账号、Redis 密码等敏感配置，只保留可提交的示例文件。
+.env
+.env.local
+.env.*.local
+!.env.example
+
 ### IntelliJ IDEA ###
 .idea/
 .idea/modules.xml
