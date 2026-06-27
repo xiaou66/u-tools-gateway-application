@@ -11,8 +11,8 @@ import java.util.Objects;
 @Getter
 @AllArgsConstructor
 public enum CommonStatusEnum {
-    ENABLE(0, "开启"),
-    DISABLE(1, "关闭");
+    ENABLE(1, "开启"),
+    DISABLE(0, "关闭");
 
     /**
      * 状态值
