@@ -6,11 +6,13 @@ import com.ai.gateway.module.ai.skill.controller.admin.vo.AdminAiSkillCreateReqV
 import com.ai.gateway.module.ai.skill.controller.admin.vo.AdminAiSkillPageReqVO;
 import com.ai.gateway.module.ai.skill.controller.admin.vo.AdminAiSkillRespVO;
 import com.ai.gateway.module.ai.skill.controller.admin.vo.AdminAiSkillUpdateReqVO;
+import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
+import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
  * AI Skill 服务。
  */
-public interface AiSkillService {
+public interface AiSkillService extends IService<AiSkillDO> {
     /** 创建 Skill。 */
     Long createSkill(AdminAiSkillCreateReqVO req);
     /** 更新 Skill。 */

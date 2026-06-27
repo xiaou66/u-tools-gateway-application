@@ -5,12 +5,14 @@ import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapability
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityPageReqVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityRespVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityUpdateReqVO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
+import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
  * AI 能力服务。
  */
-public interface AiCapabilityService {
+public interface AiCapabilityService extends IService<AiCapabilityDO> {
     /** 创建能力。 */
     Long createCapability(AdminAiCapabilityCreateReqVO req);
     /** 更新能力。 */

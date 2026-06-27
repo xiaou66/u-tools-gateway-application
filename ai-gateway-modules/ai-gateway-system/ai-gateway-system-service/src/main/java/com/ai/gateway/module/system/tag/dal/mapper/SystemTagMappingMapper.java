@@ -3,6 +3,7 @@ package com.ai.gateway.module.system.tag.dal.mapper;
 import com.ai.gateway.module.system.tag.dal.dataobject.SystemTagMappingDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Mapper;
 import org.springframework.util.CollectionUtils;
 
@@ -51,6 +52,28 @@ public interface SystemTagMappingMapper extends BaseMapper<SystemTagMappingDO> {
      */
     default int deleteByRef(String module, String purpose, Long refId) {
         return delete(baseRefWrapper(module, purpose).eq(SystemTagMappingDO::getRefId, refId));
+    }
+
+    /**
+     * 批量写入或更新标签映射，依赖数据库唯一键保证同一资源标签只保留一条映射。
+     *
+     * @param mappings 本轮标签映射
+     */
+    void upsertBatch(@Param("mappings") List<SystemTagMappingDO> mappings);
+
+    /**
+     * 删除本轮未命中的旧标签映射，配合 updateKey 实现整体替换。
+     *
+     * @param module 业务模块
+     * @param purpose 标签用途
+     * @param refId 资源 ID
+     * @param updateKey 本轮更新批次 key
+     * @return 删除行数
+     */
+    default int deleteByRefAndUpdateKeyNot(String module, String purpose, Long refId, String updateKey) {
+        return delete(baseRefWrapper(module, purpose)
+                .eq(SystemTagMappingDO::getRefId, refId)
+                .ne(SystemTagMappingDO::getUpdateKey, updateKey));
     }
 
     /**

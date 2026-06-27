@@ -6,11 +6,13 @@ import com.ai.gateway.module.ai.scenario.controller.admin.vo.AdminAiScenarioCrea
 import com.ai.gateway.module.ai.scenario.controller.admin.vo.AdminAiScenarioPageReqVO;
 import com.ai.gateway.module.ai.scenario.controller.admin.vo.AdminAiScenarioRespVO;
 import com.ai.gateway.module.ai.scenario.controller.admin.vo.AdminAiScenarioUpdateReqVO;
+import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
+import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
  * AI 场景服务。
  */
-public interface AiScenarioService {
+public interface AiScenarioService extends IService<AiScenarioDO> {
     /** 创建场景。 */
     Long createScenario(AdminAiScenarioCreateReqVO req);
     /** 更新场景。 */

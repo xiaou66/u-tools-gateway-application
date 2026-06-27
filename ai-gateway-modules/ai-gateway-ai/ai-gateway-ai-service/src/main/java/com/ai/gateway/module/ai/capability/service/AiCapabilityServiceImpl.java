@@ -20,6 +20,7 @@ import com.ai.gateway.module.system.api.tag.constants.SystemTagConstants;
 import com.ai.gateway.module.system.api.tag.dto.TagListReqDTO;
 import com.ai.gateway.module.system.api.tag.dto.TagReplaceReqDTO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +35,7 @@ import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.e
  */
 @Service
 @RequiredArgsConstructor
-public class AiCapabilityServiceImpl implements AiCapabilityService {
+public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiCapabilityDO> implements AiCapabilityService {
     /** 第一批允许的能力类型集合。 */
     private static final Set<String> ALLOWED_TYPES = Set.of(
             AiCapabilityTypeConstants.SKILL,

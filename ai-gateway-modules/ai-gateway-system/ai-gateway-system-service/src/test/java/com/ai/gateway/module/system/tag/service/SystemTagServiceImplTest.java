@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 /**
@@ -48,9 +49,10 @@ class SystemTagServiceImplTest {
     private SystemTagServiceImpl tagService;
 
     /**
-     * 替换标签时应清理旧映射，并对新标签去重、去空白后保存。
+     * 替换标签时应先 upsert 本轮映射，再按 updateKey 清理未命中的旧映射。
      */
     @Test
+    @SuppressWarnings("unchecked")
     void replaceTags_shouldNormalizeAndReplaceTags() {
         TagReplaceReqDTO req = new TagReplaceReqDTO();
         req.setModule("PROJECT");
@@ -62,10 +64,13 @@ class SystemTagServiceImplTest {
 
         tagService.replaceTags(req);
 
-        verify(tagMappingMapper).deleteByRef("PROJECT", "TECH_STACK", 1L);
-        ArgumentCaptor<SystemTagMappingDO> captor = ArgumentCaptor.forClass(SystemTagMappingDO.class);
-        verify(tagMappingMapper, org.mockito.Mockito.times(2)).insert(captor.capture());
-        assertEquals(List.of(10L, 11L), captor.getAllValues().stream().map(SystemTagMappingDO::getTagId).toList());
+        verify(tagMappingMapper, never()).deleteByRef("PROJECT", "TECH_STACK", 1L);
+        ArgumentCaptor<List<SystemTagMappingDO>> captor = ArgumentCaptor.forClass(List.class);
+        verify(tagMappingMapper).upsertBatch(captor.capture());
+        List<SystemTagMappingDO> mappings = captor.getValue();
+        assertEquals(List.of(10L, 11L), mappings.stream().map(SystemTagMappingDO::getTagId).toList());
+        verify(tagMappingMapper).deleteByRefAndUpdateKeyNot(
+                "PROJECT", "TECH_STACK", 1L, mappings.get(0).getUpdateKey());
     }
 
     /**

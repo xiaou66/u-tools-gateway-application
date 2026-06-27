@@ -6,11 +6,13 @@ import com.ai.gateway.module.ai.project.controller.admin.vo.AdminAiProjectCreate
 import com.ai.gateway.module.ai.project.controller.admin.vo.AdminAiProjectPageReqVO;
 import com.ai.gateway.module.ai.project.controller.admin.vo.AdminAiProjectRespVO;
 import com.ai.gateway.module.ai.project.controller.admin.vo.AdminAiProjectUpdateReqVO;
+import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
+import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
  * AI 项目服务，负责项目元数据生命周期和标签联动。
  */
-public interface AiProjectService {
+public interface AiProjectService extends IService<AiProjectDO> {
     /**
      * 创建项目。
      *

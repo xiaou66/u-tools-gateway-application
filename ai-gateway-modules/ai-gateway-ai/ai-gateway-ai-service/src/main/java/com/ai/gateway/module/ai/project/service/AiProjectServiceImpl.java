@@ -17,6 +17,7 @@ import com.ai.gateway.module.system.api.tag.constants.SystemTagConstants;
 import com.ai.gateway.module.system.api.tag.dto.TagListReqDTO;
 import com.ai.gateway.module.system.api.tag.dto.TagReplaceReqDTO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +31,7 @@ import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.e
  */
 @Service
 @RequiredArgsConstructor
-public class AiProjectServiceImpl implements AiProjectService {
+public class AiProjectServiceImpl extends ServiceImpl<AiProjectMapper, AiProjectDO> implements AiProjectService {
     private final AiProjectMapper projectMapper;
     private final TagApi tagApi;
 

@@ -10,6 +10,7 @@ import com.ai.gateway.module.system.tag.dal.dataobject.SystemTagDO;
 import com.ai.gateway.module.system.tag.dal.dataobject.SystemTagMappingDO;
 import com.ai.gateway.module.system.tag.dal.mapper.SystemTagMapper;
 import com.ai.gateway.module.system.tag.dal.mapper.SystemTagMappingMapper;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,7 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
-public class SystemTagServiceImpl implements SystemTagService {
+public class SystemTagServiceImpl extends ServiceImpl<SystemTagMapper, SystemTagDO> implements SystemTagService {
     /**
      * UUID 分隔符，用于生成无横线更新批次 key。
      */
@@ -52,11 +53,14 @@ public class SystemTagServiceImpl implements SystemTagService {
     @Transactional(rollbackFor = Exception.class)
     public void replaceTags(TagReplaceReqDTO req) {
         List<String> tagNames = normalizeTagNames(req.getTagNames());
-        tagMappingMapper.deleteByRef(req.getModule(), req.getPurpose(), req.getRefId());
         if (tagNames.isEmpty()) {
+            tagMappingMapper.deleteByRef(req.getModule(), req.getPurpose(), req.getRefId());
             return;
         }
-        insertMappings(req, tagNames);
+        String updateKey = newUpdateKey();
+        upsertMappings(req, tagNames, updateKey);
+        tagMappingMapper.deleteByRefAndUpdateKeyNot(
+                req.getModule(), req.getPurpose(), req.getRefId(), updateKey);
     }
 
     /**
@@ -99,12 +103,12 @@ public class SystemTagServiceImpl implements SystemTagService {
         return SystemTagConvert.INSTANCE.toAdminRespVOList(tagMapper.selectByPurpose(purpose));
     }
 
-    private void insertMappings(TagReplaceReqDTO req, List<String> tagNames) {
-        String updateKey = newUpdateKey();
-        for (String tagName : tagNames) {
-            SystemTagDO tagDO = getOrCreateTag(tagName, req.getPurpose());
-            tagMappingMapper.insert(newMapping(req, tagDO.getId(), updateKey));
-        }
+    private void upsertMappings(TagReplaceReqDTO req, List<String> tagNames, String updateKey) {
+        List<SystemTagMappingDO> mappings = tagNames.stream()
+                .map(tagName -> getOrCreateTag(tagName, req.getPurpose()))
+                .map(tagDO -> newMapping(req, tagDO.getId(), updateKey))
+                .toList();
+        tagMappingMapper.upsertBatch(mappings);
     }
 
     private SystemTagDO getOrCreateTag(String name, String purpose) {

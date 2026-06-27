@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ai.gateway.module.system.tag.dal.mapper.SystemTagMappingMapper">
+    <insert id="upsertBatch">
+        insert into system_tag_mapping (
+            module,
+            purpose,
+            ref_id,
+            tag_id,
+            update_key,
+            create_time,
+            update_time
+        )
+        values
+        <foreach collection="mappings" item="mapping" separator=",">
+            (
+                #{mapping.module},
+                #{mapping.purpose},
+                #{mapping.refId},
+                #{mapping.tagId},
+                #{mapping.updateKey},
+                now(),
+                now()
+            )
+        </foreach>
+        on conflict (module, purpose, ref_id, tag_id)
+        do update set
+            update_key = excluded.update_key
+    </insert>
+</mapper>
