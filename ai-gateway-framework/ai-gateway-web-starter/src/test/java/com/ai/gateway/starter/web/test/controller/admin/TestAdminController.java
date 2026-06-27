@@ -17,4 +17,12 @@ public class TestAdminController {
     public String login() {
         return "ok";
     }
+
+    /**
+     * 测试分页路由，用于验证带自定义请求头的浏览器预检请求可以通过统一 CORS 配置。
+     */
+    @GetMapping("/page")
+    public String page() {
+        return "ok";
+    }
 }

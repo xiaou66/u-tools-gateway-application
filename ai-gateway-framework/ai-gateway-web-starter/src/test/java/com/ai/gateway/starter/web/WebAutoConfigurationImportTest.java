@@ -6,11 +6,16 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
 import org.springframework.boot.context.annotation.ImportCandidates;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 
 /**
  * Web 自动配置导入测试，确保 starter 被应用依赖后可以进入 Spring Boot 自动配置链路。
@@ -51,6 +56,30 @@ class WebAutoConfigurationImportTest {
 
                     assertTrue(mapping.getHandlerMethods().keySet().stream()
                             .anyMatch(info -> hasPattern(info, "/admin/users/login")));
+                });
+    }
+
+    /**
+     * 浏览器携带 Authorization 访问控制台接口时会触发 OPTIONS 预检，统一 CORS 配置必须放行。
+     */
+    @Test
+    void shouldAllowCorsPreflightWithAuthorizationHeader() {
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(WebMvcAutoConfiguration.class, WebAutoConfiguration.class))
+                .withBean(com.ai.gateway.starter.web.test.controller.admin.TestAdminController.class)
+                .run(context -> {
+                    MockMvc mockMvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) context.getSourceApplicationContext())
+                            .build();
+
+                    MockHttpServletResponse response = mockMvc.perform(options("/admin/users/page")
+                                    .header("Origin", "http://localhost:5173")
+                                    .header("Access-Control-Request-Method", "GET")
+                                    .header("Access-Control-Request-Headers", "authorization"))
+                            .andReturn()
+                            .getResponse();
+
+                    assertTrue(response.getStatus() < 400);
+                    assertTrue("http://localhost:5173".equals(response.getHeader("Access-Control-Allow-Origin")));
                 });
     }
 
