@@ -3,9 +3,12 @@ package com.ai.gateway.module.ai.task.service;
 import com.ai.gateway.framework.common.emums.CommonStatusEnum;
 import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
+import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
+import com.ai.gateway.module.ai.common.enums.AiSkillConstants;
 import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiScenarioCapabilityRelDO;
@@ -31,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
 /**
- * 任务上下文准备服务测试，验证运行态只返回启用且低风险的能力上下文。
+ * 任务上下文准备服务测试，验证运行态从能力资源关系展开 Skill 上下文。
  */
 @ExtendWith(MockitoExtension.class)
 class TaskPreparationServiceImplTest {
@@ -52,6 +55,12 @@ class TaskPreparationServiceImplTest {
      */
     @Mock
     private AiCapabilityMapper capabilityMapper;
+
+    /**
+     * 能力资源关系 Mapper，用于展开能力包内的 Skill 资源。
+     */
+    @Mock
+    private AiCapabilityResourceRelMapper capabilityResourceRelMapper;
 
     /**
      * Skill Mapper，用于读取 Skill 和 Workflow 内容。
@@ -114,9 +123,11 @@ class TaskPreparationServiceImplTest {
     void prepare_shouldBlockHighAndCriticalCapabilities() {
         mockScenarioWithCapabilities(rel(101L), rel(102L), rel(103L));
         when(capabilityMapper.selectByIds(List.of(101L, 102L, 103L))).thenReturn(List.of(
-                capability(101L, "low-skill", AiCapabilityTypeConstants.HTTP_TOOL, AiRiskLevelConstants.LOW, null),
-                capability(102L, "high-tool", AiCapabilityTypeConstants.HTTP_TOOL, AiRiskLevelConstants.HIGH, null),
-                capability(103L, "critical-tool", AiCapabilityTypeConstants.HTTP_TOOL, AiRiskLevelConstants.CRITICAL, null)));
+                capability(101L, "low-capability", AiRiskLevelConstants.LOW),
+                capability(102L, "high-capability", AiRiskLevelConstants.HIGH),
+                capability(103L, "critical-capability", AiRiskLevelConstants.CRITICAL)));
+        when(capabilityResourceRelMapper.selectByCapabilityIdAndType(101L, AiCapabilityTypeConstants.SKILL))
+                .thenReturn(List.of());
 
         PreparedTaskContext context = taskPreparationService.prepare(command("default-review"));
 
@@ -126,35 +137,42 @@ class TaskPreparationServiceImplTest {
     }
 
     /**
-     * SKILL 类型能力应返回启用 Skill 的正文，客户端据此加载任务说明而不是让 Gateway 读取源码。
+     * 能力资源关系中的 Skill 应按 priority 返回给客户端，能力本体不再保存资源引用。
      */
     @Test
-    void prepare_shouldReturnSkillContentForSkillCapability() {
+    void prepare_shouldReturnSkillContentFromCapabilityResourceRelations() {
         mockScenarioWithCapabilities(rel(101L));
         when(capabilityMapper.selectByIds(List.of(101L))).thenReturn(List.of(
-                capability(101L, "review-skill-cap", AiCapabilityTypeConstants.SKILL, AiRiskLevelConstants.LOW, 201L)));
-        when(skillMapper.selectById(201L)).thenReturn(skill(201L, "review-skill", "请按规范 Review"));
+                capability(101L, "java-debug", AiRiskLevelConstants.LOW)));
+        when(capabilityResourceRelMapper.selectByCapabilityIdAndType(101L, AiCapabilityTypeConstants.SKILL)).thenReturn(List.of(
+                resourceRel(101L, 202L, 0),
+                resourceRel(101L, 201L, 1)));
+        when(skillMapper.selectByIds(List.of(202L, 201L))).thenReturn(List.of(
+                skill(201L, "second-skill", "后读取", "PROMPT"),
+                skill(202L, "first-skill", "先读取", "PROMPT")));
 
         PreparedTaskContext context = taskPreparationService.prepare(command("default-review"));
 
-        assertEquals("review-skill", context.getSkills().get(0).getKey());
-        assertEquals("请按规范 Review", context.getSkills().get(0).getContent());
+        assertEquals("first-skill", context.getSkills().get(0).getKey());
+        assertEquals("second-skill", context.getSkills().get(1).getKey());
     }
 
     /**
-     * WORKFLOW_SKILL 类型能力应返回 Workflow 内容，且第一批只保留一个默认 Workflow。
+     * Workflow 类型 Skill 仍作为 Skill 资源绑定，运行态放入默认 workflow 字段。
      */
     @Test
-    void prepare_shouldReturnWorkflowContentForWorkflowSkillCapability() {
+    void prepare_shouldReturnWorkflowFromWorkflowSkillResource() {
         mockScenarioWithCapabilities(rel(101L));
         when(capabilityMapper.selectByIds(List.of(101L))).thenReturn(List.of(
-                capability(101L, "review-flow-cap", AiCapabilityTypeConstants.WORKFLOW_SKILL, AiRiskLevelConstants.LOW, 202L)));
-        when(skillMapper.selectById(202L)).thenReturn(skill(202L, "review-flow", "1. 读取 diff\n2. 输出问题"));
+                capability(101L, "review-flow", AiRiskLevelConstants.LOW)));
+        when(capabilityResourceRelMapper.selectByCapabilityIdAndType(101L, AiCapabilityTypeConstants.SKILL)).thenReturn(List.of(
+                resourceRel(101L, 202L, 0)));
+        when(skillMapper.selectByIds(List.of(202L))).thenReturn(List.of(
+                skill(202L, "review-flow", "1. 读取 diff\n2. 输出问题", AiSkillConstants.WORKFLOW)));
 
         PreparedTaskContext context = taskPreparationService.prepare(command("default-review"));
 
         assertEquals("review-flow", context.getWorkflow().getKey());
-        assertEquals("1. 读取 diff\n2. 输出问题", context.getWorkflow().getContent());
     }
 
     /**
@@ -224,22 +242,31 @@ class TaskPreparationServiceImplTest {
         return rel;
     }
 
-    private AiCapabilityDO capability(Long id, String key, String type, String riskLevel, Long refId) {
+    private AiCapabilityDO capability(Long id, String key, String riskLevel) {
         AiCapabilityDO capability = new AiCapabilityDO();
         capability.setId(id);
         capability.setKey(key);
         capability.setName(key);
-        capability.setType(type);
         capability.setRiskLevel(riskLevel);
-        capability.setRefId(refId);
         capability.setStatus(CommonStatusEnum.ENABLE.getStatus());
         return capability;
     }
 
-    private AiSkillDO skill(Long id, String key, String content) {
+    private AiCapabilityResourceRelDO resourceRel(Long capabilityId, Long skillId, Integer priority) {
+        AiCapabilityResourceRelDO rel = new AiCapabilityResourceRelDO();
+        rel.setCapabilityId(capabilityId);
+        rel.setResourceType(AiCapabilityTypeConstants.SKILL);
+        rel.setResourceId(skillId);
+        rel.setPriority(priority);
+        rel.setRequired(false);
+        return rel;
+    }
+
+    private AiSkillDO skill(Long id, String key, String content, String type) {
         AiSkillDO skill = new AiSkillDO();
         skill.setId(id);
         skill.setKey(key);
+        skill.setType(type);
         skill.setVersion("1.0.0");
         skill.setContent(content);
         skill.setStatus(CommonStatusEnum.ENABLE.getStatus());

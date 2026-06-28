@@ -1,14 +1,13 @@
 package com.ai.gateway.module.ai.capability.controller.admin.vo;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.util.List;
 
 /**
- * 后台能力创建请求。
+ * 后台能力创建请求，能力本体只保存业务能力包信息，资源通过关系接口绑定。
  */
 @Data
 public class AdminAiCapabilityCreateReqVO {
@@ -20,12 +19,6 @@ public class AdminAiCapabilityCreateReqVO {
     @NotBlank(message = "能力名称不能为空")
     @Size(max = 128, message = "能力名称不能超过 128 个字符")
     private String name;
-    /** 能力类型。 */
-    @NotBlank(message = "能力类型不能为空")
-    private String type;
-    /** 真实对象 ID。 */
-    @NotNull(message = "引用 ID 不能为空")
-    private Long refId;
     /** 能力说明。 */
     private String description;
     /** 风险等级。 */

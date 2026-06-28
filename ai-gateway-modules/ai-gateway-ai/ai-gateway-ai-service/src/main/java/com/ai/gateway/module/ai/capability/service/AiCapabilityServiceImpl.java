@@ -6,11 +6,17 @@ import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.api.constants.AiModuleConstants;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityCreateReqVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityPageReqVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourceBindReqVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourcePriorityReqVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourceRelRespVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourceUnbindReqVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityRespVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityUpdateReqVO;
 import com.ai.gateway.module.ai.capability.convert.AiCapabilityConvert;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
+import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
@@ -26,23 +32,26 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
 
 /**
- * AI 能力服务实现，维护能力索引并校验底层引用对象。
+ * AI 能力服务实现，维护能力包本体和能力资源关系。
  */
 @Service
 @RequiredArgsConstructor
 public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiCapabilityDO> implements AiCapabilityService {
-    /** 第一批允许的能力类型集合。 */
-    private static final Set<String> ALLOWED_TYPES = Set.of(
+    /** 第一阶段允许绑定的资源类型集合，HTTP 和 MCP 类型先预留给后续阶段。 */
+    private static final Set<String> ALLOWED_RESOURCE_TYPES = Set.of(
             AiCapabilityTypeConstants.SKILL,
-            AiCapabilityTypeConstants.WORKFLOW_SKILL,
-            AiCapabilityTypeConstants.HTTP_TOOL);
+            AiCapabilityTypeConstants.HTTP_TOOL,
+            AiCapabilityTypeConstants.MCP_SERVER,
+            AiCapabilityTypeConstants.MCP_TOOL);
 
     private final AiCapabilityMapper capabilityMapper;
+    private final AiCapabilityResourceRelMapper resourceRelMapper;
     private final AiSkillMapper skillMapper;
     private final TagApi tagApi;
 
@@ -50,7 +59,7 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createCapability(AdminAiCapabilityCreateReqVO req) {
-        validateCreateOrUpdate(req.getKey(), null, req.getType(), req.getRefId(), req.getRiskLevel());
+        validateCreateOrUpdate(req.getKey(), null, req.getRiskLevel());
         AiCapabilityDO capability = AiCapabilityConvert.INSTANCE.toDO(req);
         capability.setStatus(CommonStatusEnum.ENABLE.getStatus());
         capabilityMapper.insert(capability);
@@ -63,7 +72,7 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
     @Transactional(rollbackFor = Exception.class)
     public void updateCapability(AdminAiCapabilityUpdateReqVO req) {
         validateCapabilityExists(req.getId());
-        validateCreateOrUpdate(req.getKey(), req.getId(), req.getType(), req.getRefId(), req.getRiskLevel());
+        validateCreateOrUpdate(req.getKey(), req.getId(), req.getRiskLevel());
         capabilityMapper.updateById(AiCapabilityConvert.INSTANCE.toDO(req));
         replaceCapabilityTags(req.getId(), req.getTagNames(), req.getTechStackNames());
     }
@@ -92,26 +101,107 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
     public PageResult<AdminAiCapabilityRespVO> pageCapabilities(AdminAiCapabilityPageReqVO req) {
         Page<AiCapabilityDO> page = capabilityMapper.selectPage(
                 new Page<>(req.getPageNo(), req.getPageSize()),
-                req.getKeyword(), req.getType(), req.getRiskLevel(), req.getStatus());
+                req.getKeyword(), req.getRiskLevel(), req.getStatus());
         List<AdminAiCapabilityRespVO> list = AiCapabilityConvert.INSTANCE.toRespVOList(page.getRecords());
         list.forEach(this::fillCapabilityTags);
         return new PageResult<>(list, page.getTotal());
     }
 
-    private void validateCreateOrUpdate(String key, Long selfId, String type, Long refId, String riskLevel) {
-        validateKeyUnique(key, selfId);
-        validateAllowed(ALLOWED_TYPES, type, "能力类型不合法");
-        validateAllowed(allRiskLevels(), riskLevel, "风险等级不合法");
-        validateRef(type, refId);
+    /** 查询能力已绑定资源。 */
+    @Override
+    public List<AdminAiCapabilityResourceRelRespVO> listCapabilityResources(Long capabilityId) {
+        validateCapabilityExists(capabilityId);
+        return resourceRelMapper.selectByCapabilityId(capabilityId).stream()
+                .map(this::resourceRelResp)
+                .toList();
     }
 
-    private void validateRef(String type, Long refId) {
-        if (!AiCapabilityTypeConstants.SKILL.equals(type) && !AiCapabilityTypeConstants.WORKFLOW_SKILL.equals(type)) {
+    /** 实时绑定能力资源。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void bindCapabilityResource(AdminAiCapabilityResourceBindReqVO req) {
+        validateCapabilityExists(req.getCapabilityId());
+        validateResourceExists(req.getResourceType(), req.getResourceId());
+        if (resourceRelMapper.selectOne(req.getCapabilityId(), req.getResourceType(), req.getResourceId()).isPresent()) {
             return;
         }
-        if (skillMapper.selectById(refId) == null) {
-            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力引用的 Skill 不存在");
+        resourceRelMapper.insert(newResourceRel(req));
+    }
+
+    /** 实时解绑能力资源。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void unbindCapabilityResource(AdminAiCapabilityResourceUnbindReqVO req) {
+        validateCapabilityExists(req.getCapabilityId());
+        validateAllowedResourceType(req.getResourceType());
+        resourceRelMapper.deleteByResource(req.getCapabilityId(), req.getResourceType(), req.getResourceId());
+    }
+
+    /** 更新能力资源排序。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateCapabilityResourcePriorities(AdminAiCapabilityResourcePriorityReqVO req) {
+        validateCapabilityExists(req.getCapabilityId());
+        if (!AiCapabilityTypeConstants.SKILL.equals(req.getResourceType())) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "第一版只支持 Skill 排序");
         }
+        req.getItems().forEach(item -> updatePriority(req, item));
+    }
+
+    private AiCapabilityResourceRelDO newResourceRel(AdminAiCapabilityResourceBindReqVO req) {
+        AiCapabilityResourceRelDO rel = new AiCapabilityResourceRelDO();
+        rel.setCapabilityId(req.getCapabilityId());
+        rel.setResourceType(req.getResourceType());
+        rel.setResourceId(req.getResourceId());
+        rel.setPriority(nextPriority(req.getCapabilityId(), req.getResourceType()));
+        rel.setRequired(false);
+        return rel;
+    }
+
+    private void updatePriority(
+            AdminAiCapabilityResourcePriorityReqVO req,
+            AdminAiCapabilityResourcePriorityReqVO.ResourcePriorityItem item) {
+        AiCapabilityResourceRelDO rel = resourceRelMapper
+                .selectOne(req.getCapabilityId(), req.getResourceType(), item.getResourceId())
+                .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力资源关系不存在"));
+        rel.setPriority(item.getPriority());
+        resourceRelMapper.updateById(rel);
+    }
+
+    private void validateCreateOrUpdate(String key, Long selfId, String riskLevel) {
+        validateKeyUnique(key, selfId);
+        validateAllowed(allRiskLevels(), riskLevel, "风险等级不合法");
+    }
+
+    private void validateResourceExists(String resourceType, Long resourceId) {
+        validateAllowedResourceType(resourceType);
+        if (AiCapabilityTypeConstants.SKILL.equals(resourceType) && skillMapper.selectById(resourceId) != null) {
+            return;
+        }
+        throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力资源不存在");
+    }
+
+    private void validateAllowedResourceType(String resourceType) {
+        validateAllowed(ALLOWED_RESOURCE_TYPES, resourceType, "能力资源类型不合法");
+    }
+
+    private int nextPriority(Long capabilityId, String resourceType) {
+        return resourceRelMapper.selectByCapabilityIdAndType(capabilityId, resourceType).stream()
+                .map(AiCapabilityResourceRelDO::getPriority)
+                .filter(Objects::nonNull)
+                .max(Integer::compareTo)
+                .map(priority -> priority + 1)
+                .orElse(0);
+    }
+
+    private AdminAiCapabilityResourceRelRespVO resourceRelResp(AiCapabilityResourceRelDO rel) {
+        AdminAiCapabilityResourceRelRespVO resp = new AdminAiCapabilityResourceRelRespVO();
+        resp.setResourceType(rel.getResourceType());
+        resp.setResourceId(rel.getResourceId());
+        resp.setPriority(rel.getPriority());
+        resp.setRequired(rel.getRequired());
+        resp.setBindingConfigJson(rel.getBindingConfigJson());
+        return resp;
     }
 
     private void replaceCapabilityTags(Long capabilityId, List<String> tagNames, List<String> techStackNames) {

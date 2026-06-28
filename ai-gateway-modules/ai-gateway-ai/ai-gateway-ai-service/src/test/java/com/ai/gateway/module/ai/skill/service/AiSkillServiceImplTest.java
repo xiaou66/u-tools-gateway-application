@@ -71,7 +71,7 @@ class AiSkillServiceImplTest {
     }
 
     /**
-     * 创建 Skill 时保存标签，后续 Capability 通过 refId 指向该 Skill 才能返回真实内容。
+     * 创建 Skill 时保存标签，后续能力资源绑定到该 Skill 后才能返回真实内容。
      */
     @Test
     void createSkill_shouldSaveTags() {
@@ -97,7 +97,7 @@ class AiSkillServiceImplTest {
     }
 
     /**
-     * Skill key 必须唯一，否则 Capability.refId 和 key 检索会无法稳定定位同一份内容。
+     * Skill key 必须唯一，否则按 key 检索和资源绑定会无法稳定定位同一份内容。
      */
     @Test
     void createSkill_shouldRejectDuplicateKey() {

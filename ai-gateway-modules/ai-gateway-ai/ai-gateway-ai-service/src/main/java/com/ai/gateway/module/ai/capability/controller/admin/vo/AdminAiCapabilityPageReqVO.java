@@ -12,8 +12,6 @@ import lombok.EqualsAndHashCode;
 public class AdminAiCapabilityPageReqVO extends PageParam {
     /** 关键字，匹配 key 或 name。 */
     private String keyword;
-    /** 能力类型。 */
-    private String type;
     /** 风险等级。 */
     private String riskLevel;
     /** 状态，1 启用，0 禁用。 */

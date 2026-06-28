@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 后台能力响应对象。
+ * 后台能力响应对象，返回能力包本体信息，不展开资源绑定详情。
  */
 @Data
 public class AdminAiCapabilityRespVO {
@@ -15,10 +15,6 @@ public class AdminAiCapabilityRespVO {
     private String key;
     /** 能力名称。 */
     private String name;
-    /** 能力类型。 */
-    private String type;
-    /** 真实对象 ID。 */
-    private Long refId;
     /** 能力说明。 */
     private String description;
     /** 风险等级。 */

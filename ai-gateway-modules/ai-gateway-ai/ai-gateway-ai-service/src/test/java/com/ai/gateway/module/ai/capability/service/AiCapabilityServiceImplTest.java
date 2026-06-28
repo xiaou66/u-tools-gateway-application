@@ -3,9 +3,14 @@ package com.ai.gateway.module.ai.capability.service;
 import com.ai.gateway.framework.common.emums.CommonStatusEnum;
 import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityCreateReqVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourceBindReqVO;
+import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityResourceUnbindReqVO;
 import com.ai.gateway.module.ai.capability.controller.admin.vo.AdminAiCapabilityUpdateReqVO;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
+import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
+import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
 import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
 import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
@@ -23,12 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * AI 能力服务测试，验证能力索引会统一处理引用校验、风险等级、标签和状态规则。
+ * AI 能力服务测试，验证能力包本体和资源实时绑定规则。
  */
 @ExtendWith(MockitoExtension.class)
 class AiCapabilityServiceImplTest {
@@ -37,6 +43,12 @@ class AiCapabilityServiceImplTest {
      */
     @Mock
     private AiCapabilityMapper capabilityMapper;
+
+    /**
+     * 能力资源关系 Mapper。
+     */
+    @Mock
+    private AiCapabilityResourceRelMapper resourceRelMapper;
 
     /**
      * Skill Mapper。
@@ -57,32 +69,33 @@ class AiCapabilityServiceImplTest {
     private AiCapabilityServiceImpl capabilityService;
 
     /**
-     * SKILL 类型能力必须指向存在的 Skill。
+     * 能力本体允许先创建为空能力包，资源组合由后续绑定关系维护。
      */
     @Test
-    void createCapability_shouldRejectMissingSkillRef() {
-        AdminAiCapabilityCreateReqVO req = new AdminAiCapabilityCreateReqVO();
-        req.setKey("missing-skill");
-        req.setName("缺失 Skill");
-        req.setType("SKILL");
-        req.setRefId(404L);
-        req.setRiskLevel("low");
-        when(capabilityMapper.selectByKey("missing-skill")).thenReturn(Optional.empty());
-        when(skillMapper.selectById(404L)).thenReturn(null);
+    void createCapability_shouldAllowEmptyCapabilityPackage() {
+        AdminAiCapabilityCreateReqVO req = capabilityCreateReq("java-debug-capability");
+        when(capabilityMapper.selectByKey("java-debug-capability")).thenReturn(Optional.empty());
+        doAnswer(invocation -> {
+            AiCapabilityDO capability = invocation.getArgument(0, AiCapabilityDO.class);
+            capability.setId(40L);
+            return 1;
+        }).when(capabilityMapper).insert(any(AiCapabilityDO.class));
 
-        assertThrows(ServiceException.class, () -> capabilityService.createCapability(req));
+        Long id = capabilityService.createCapability(req);
+
+        assertEquals(40L, id);
+        verify(capabilityMapper).insert(any(AiCapabilityDO.class));
     }
 
     /**
-     * 创建 SKILL 能力时必须保存能力标签，推荐链路后续会按这些标签做筛选。
+     * 创建能力时必须保存能力标签，推荐链路后续会按这些标签做筛选。
      */
     @Test
     void createCapability_shouldSaveTags() {
-        AdminAiCapabilityCreateReqVO req = capabilityCreateReq("spring-review-capability", 30L);
+        AdminAiCapabilityCreateReqVO req = capabilityCreateReq("spring-review-capability");
         req.setTagNames(List.of("review"));
         req.setTechStackNames(List.of("Java"));
         when(capabilityMapper.selectByKey("spring-review-capability")).thenReturn(Optional.empty());
-        when(skillMapper.selectById(30L)).thenReturn(skill(30L));
         doAnswer(invocation -> {
             AiCapabilityDO capability = invocation.getArgument(0, AiCapabilityDO.class);
             capability.setId(40L);
@@ -104,14 +117,11 @@ class AiCapabilityServiceImplTest {
         req.setId(41L);
         req.setKey("spring-review-capability");
         req.setName("Spring Review Capability");
-        req.setType("SKILL");
-        req.setRefId(30L);
         req.setRiskLevel("low");
         req.setTagNames(List.of("review", "spring"));
         when(capabilityMapper.selectById(41L)).thenReturn(capability(41L, "spring-review-capability"));
         when(capabilityMapper.selectByKey("spring-review-capability"))
                 .thenReturn(Optional.of(capability(41L, "spring-review-capability")));
-        when(skillMapper.selectById(30L)).thenReturn(skill(30L));
 
         capabilityService.updateCapability(req);
 
@@ -124,7 +134,7 @@ class AiCapabilityServiceImplTest {
      */
     @Test
     void createCapability_shouldRejectDuplicateKey() {
-        AdminAiCapabilityCreateReqVO req = capabilityCreateReq("spring-review-capability", 30L);
+        AdminAiCapabilityCreateReqVO req = capabilityCreateReq("spring-review-capability");
         when(capabilityMapper.selectByKey("spring-review-capability"))
                 .thenReturn(Optional.of(capability(42L, "spring-review-capability")));
 
@@ -143,13 +153,71 @@ class AiCapabilityServiceImplTest {
         verify(capabilityMapper, times(2)).updateById(any(AiCapabilityDO.class));
     }
 
-    private AdminAiCapabilityCreateReqVO capabilityCreateReq(String key, Long refId) {
+    /**
+     * 绑定 Skill 资源时只校验 Skill 存在，不要求 Skill 必须启用。
+     */
+    @Test
+    void bindCapabilityResource_shouldAllowDisabledSkillCandidate() {
+        AdminAiCapabilityResourceBindReqVO req = bindReq(50L, AiCapabilityTypeConstants.SKILL, 60L);
+        when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
+        when(skillMapper.selectById(60L)).thenReturn(skill(60L));
+        when(resourceRelMapper.selectOne(50L, AiCapabilityTypeConstants.SKILL, 60L)).thenReturn(Optional.empty());
+
+        capabilityService.bindCapabilityResource(req);
+
+        verify(resourceRelMapper).insert(any(AiCapabilityResourceRelDO.class));
+    }
+
+    /**
+     * 重复绑定按成功处理，实时保存重试不会制造重复关系。
+     */
+    @Test
+    void bindCapabilityResource_shouldIgnoreExistingRelation() {
+        AdminAiCapabilityResourceBindReqVO req = bindReq(50L, AiCapabilityTypeConstants.SKILL, 60L);
+        when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
+        when(skillMapper.selectById(60L)).thenReturn(skill(60L));
+        when(resourceRelMapper.selectOne(50L, AiCapabilityTypeConstants.SKILL, 60L))
+                .thenReturn(Optional.of(resourceRel(50L, AiCapabilityTypeConstants.SKILL, 60L, 0)));
+
+        capabilityService.bindCapabilityResource(req);
+
+        verify(resourceRelMapper, never()).insert(any(AiCapabilityResourceRelDO.class));
+    }
+
+    /**
+     * 解绑不存在关系按成功处理，保证前端回滚重试不会产生额外错误。
+     */
+    @Test
+    void unbindCapabilityResource_shouldBeIdempotent() {
+        AdminAiCapabilityResourceUnbindReqVO req = unbindReq(50L, AiCapabilityTypeConstants.SKILL, 60L);
+        when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
+
+        capabilityService.unbindCapabilityResource(req);
+
+        verify(resourceRelMapper).deleteByResource(50L, AiCapabilityTypeConstants.SKILL, 60L);
+    }
+
+    private AdminAiCapabilityCreateReqVO capabilityCreateReq(String key) {
         AdminAiCapabilityCreateReqVO req = new AdminAiCapabilityCreateReqVO();
         req.setKey(key);
         req.setName("Spring Review Capability");
-        req.setType("SKILL");
-        req.setRefId(refId);
         req.setRiskLevel("low");
+        return req;
+    }
+
+    private AdminAiCapabilityResourceBindReqVO bindReq(Long capabilityId, String resourceType, Long resourceId) {
+        AdminAiCapabilityResourceBindReqVO req = new AdminAiCapabilityResourceBindReqVO();
+        req.setCapabilityId(capabilityId);
+        req.setResourceType(resourceType);
+        req.setResourceId(resourceId);
+        return req;
+    }
+
+    private AdminAiCapabilityResourceUnbindReqVO unbindReq(Long capabilityId, String resourceType, Long resourceId) {
+        AdminAiCapabilityResourceUnbindReqVO req = new AdminAiCapabilityResourceUnbindReqVO();
+        req.setCapabilityId(capabilityId);
+        req.setResourceType(resourceType);
+        req.setResourceId(resourceId);
         return req;
     }
 
@@ -165,6 +233,16 @@ class AiCapabilityServiceImplTest {
         capability.setId(id);
         capability.setKey(key);
         return capability;
+    }
+
+    private AiCapabilityResourceRelDO resourceRel(Long capabilityId, String resourceType, Long resourceId, Integer priority) {
+        AiCapabilityResourceRelDO rel = new AiCapabilityResourceRelDO();
+        rel.setCapabilityId(capabilityId);
+        rel.setResourceType(resourceType);
+        rel.setResourceId(resourceId);
+        rel.setPriority(priority);
+        rel.setRequired(false);
+        return rel;
     }
 
     private AiSkillDO skill(Long id) {

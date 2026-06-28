@@ -1,23 +1,18 @@
 package com.ai.gateway.module.ai.common.enums;
 
 /**
- * AI 能力类型常量，定义 Capability 可指向的资源类型。
- *
- * <p>第一批只对 Skill 类型做真实内容解析，Tool 类型先作为元信息预留，不执行外部调用。</p>
+ * AI 能力资源类型常量，定义能力包可绑定的资源类型。
  */
 public interface AiCapabilityTypeConstants {
-    /**
-     * 普通 Skill 能力。
-     */
+    /** Skill 资源，包含 Prompt、SOP、Workflow、知识和客户端执行说明。 */
     String SKILL = "SKILL";
 
-    /**
-     * Workflow Skill 能力。
-     */
-    String WORKFLOW_SKILL = "WORKFLOW_SKILL";
-
-    /**
-     * HTTP Tool 能力预留类型，第一批只返回元信息不执行。
-     */
+    /** HTTP 工具资源，后续指向 ai_tool 中的 HTTP_PROXY 工具。 */
     String HTTP_TOOL = "HTTP_TOOL";
+
+    /** MCP Server 资源，表示授权整个 MCP Server。 */
+    String MCP_SERVER = "MCP_SERVER";
+
+    /** MCP Tool 资源，表示只授权 MCP Server 下的指定工具。 */
+    String MCP_TOOL = "MCP_TOOL";
 }

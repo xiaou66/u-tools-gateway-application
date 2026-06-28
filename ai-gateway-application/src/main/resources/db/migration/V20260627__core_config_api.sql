@@ -63,14 +63,25 @@ create table if not exists ai_capability (
     id bigserial primary key,
     key varchar(64) not null,
     name varchar(128) not null,
-    type varchar(32) not null,
-    ref_id bigint not null,
     description text,
     risk_level varchar(16) not null,
     status smallint not null,
     create_time timestamp not null,
     update_time timestamp not null,
     constraint uk_ai_capability_key unique (key)
+);
+
+create table if not exists ai_capability_resource_rel (
+    id bigserial primary key,
+    capability_id bigint not null,
+    resource_type varchar(32) not null,
+    resource_id bigint not null,
+    priority integer not null default 0,
+    required boolean not null default false,
+    binding_config_json text,
+    create_time timestamp not null,
+    update_time timestamp not null,
+    constraint uk_ai_capability_resource unique (capability_id, resource_type, resource_id)
 );
 
 create table if not exists ai_project_scenario_rel (
@@ -97,6 +108,7 @@ comment on table system_tag_mapping is '系统标签映射';
 comment on table ai_project is 'AI Gateway 项目配置';
 comment on table ai_scenario is 'AI Gateway 场景配置';
 comment on table ai_skill is 'AI Gateway Skill 配置';
-comment on table ai_capability is 'AI Gateway 能力索引';
+comment on table ai_capability is 'AI Gateway 能力包';
+comment on table ai_capability_resource_rel is 'AI Gateway 能力资源关系';
 comment on table ai_project_scenario_rel is 'AI Gateway 项目场景关系';
 comment on table ai_scenario_capability_rel is 'AI Gateway 场景能力关系';

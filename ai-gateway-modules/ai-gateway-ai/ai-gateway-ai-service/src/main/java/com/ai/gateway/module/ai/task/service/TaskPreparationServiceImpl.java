@@ -3,9 +3,12 @@ package com.ai.gateway.module.ai.task.service;
 import com.ai.gateway.framework.common.emums.CommonStatusEnum;
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
+import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
+import com.ai.gateway.module.ai.common.enums.AiSkillConstants;
 import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiProjectScenarioRelDO;
@@ -24,7 +27,6 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,7 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
     private final AiProjectMapper projectMapper;
     private final AiScenarioMapper scenarioMapper;
     private final AiCapabilityMapper capabilityMapper;
+    private final AiCapabilityResourceRelMapper capabilityResourceRelMapper;
     private final AiSkillMapper skillMapper;
     private final AiProjectScenarioRelMapper projectScenarioRelMapper;
     private final AiScenarioCapabilityRelMapper scenarioCapabilityRelMapper;
@@ -146,24 +149,35 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
     }
 
     private void fillSkillContext(PreparedTaskContext context, AiCapabilityDO capability) {
-        if (AiCapabilityTypeConstants.SKILL.equals(capability.getType())) {
-            loadEnabledSkill(capability.getRefId()).forEach(skill -> context.getSkills().add(skillInfo(skill)));
-            return;
-        }
-        if (AiCapabilityTypeConstants.WORKFLOW_SKILL.equals(capability.getType()) && context.getWorkflow() == null) {
-            loadEnabledSkill(capability.getRefId()).forEach(skill -> context.setWorkflow(workflowInfo(skill)));
+        for (AiSkillDO skill : loadEnabledSkills(capability.getId())) {
+            if (AiSkillConstants.WORKFLOW.equals(skill.getType()) && context.getWorkflow() == null) {
+                context.setWorkflow(workflowInfo(skill));
+                continue;
+            }
+            context.getSkills().add(skillInfo(skill));
         }
     }
 
-    private List<AiSkillDO> loadEnabledSkill(Long skillId) {
-        if (skillId == null) {
-            return Collections.emptyList();
+    private List<AiSkillDO> loadEnabledSkills(Long capabilityId) {
+        List<AiCapabilityResourceRelDO> rels = capabilityResourceRelMapper
+                .selectByCapabilityIdAndType(capabilityId, AiCapabilityTypeConstants.SKILL);
+        if (rels.isEmpty()) {
+            return List.of();
         }
-        AiSkillDO skill = skillMapper.selectById(skillId);
-        if (skill == null || !CommonStatusEnum.isEnable(skill.getStatus())) {
-            return Collections.emptyList();
-        }
-        return List.of(skill);
+        Map<Long, AiSkillDO> skillMap = skillMap(rels);
+        return rels.stream()
+                .map(rel -> skillMap.get(rel.getResourceId()))
+                .filter(Objects::nonNull)
+                .filter(skill -> CommonStatusEnum.isEnable(skill.getStatus()))
+                .toList();
+    }
+
+    private Map<Long, AiSkillDO> skillMap(List<AiCapabilityResourceRelDO> rels) {
+        List<Long> skillIds = rels.stream().map(AiCapabilityResourceRelDO::getResourceId).toList();
+        Collection<AiSkillDO> skills = skillMapper.selectByIds(skillIds);
+        Map<Long, AiSkillDO> map = new LinkedHashMap<>();
+        skills.forEach(skill -> map.put(skill.getId(), skill));
+        return map;
     }
 
     private PreparedTaskContext.ProjectInfo projectInfo(AiProjectDO project) {
@@ -184,7 +198,7 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
         PreparedTaskContext.CapabilityInfo info = new PreparedTaskContext.CapabilityInfo();
         info.setKey(capability.getKey());
         info.setName(capability.getName());
-        info.setType(capability.getType());
+        info.setType("CAPABILITY");
         info.setRiskLevel(capability.getRiskLevel());
         return info;
     }

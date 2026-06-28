@@ -8,7 +8,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * AI 能力索引实体，统一承载 Skill、Workflow Skill 和预留 Tool 的推荐与风险信息。
+ * AI 能力包实体，表示场景可绑定的业务能力，不直接保存具体资源引用。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -21,13 +21,9 @@ public class AiCapabilityDO extends BaseDO {
     private String key;
     /** 能力名称。 */
     private String name;
-    /** 能力类型。 */
-    private String type;
-    /** 真实对象 ID。 */
-    private Long refId;
     /** 能力说明。 */
     private String description;
-    /** 风险等级。 */
+    /** 能力级风险等级，用于推荐和场景级默认策略。 */
     private String riskLevel;
     /** 状态，1 启用，0 禁用。 */
     private Integer status;
