@@ -2,6 +2,7 @@ package com.ai.gateway.module.ai.relation.dal.mapper;
 
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiScenarioCapabilityRelDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -58,6 +59,21 @@ public interface AiScenarioCapabilityRelMapper extends BaseMapper<AiScenarioCapa
      */
     default Optional<AiScenarioCapabilityRelDO> selectCapabilityRelByUnique(Long scenarioId, Long capabilityId) {
         return selectByUnique(scenarioId, capabilityId);
+    }
+
+    /**
+     * 按场景和能力更新关系 priority。
+     *
+     * @param scenarioId   场景 ID
+     * @param capabilityId 能力 ID
+     * @param priority     新优先级
+     * @return 更新行数
+     */
+    default int updatePriorityByUnique(Long scenarioId, Long capabilityId, Integer priority) {
+        return update(new LambdaUpdateWrapper<AiScenarioCapabilityRelDO>()
+                .eq(AiScenarioCapabilityRelDO::getScenarioId, scenarioId)
+                .eq(AiScenarioCapabilityRelDO::getCapabilityId, capabilityId)
+                .set(AiScenarioCapabilityRelDO::getPriority, priority));
     }
 
     /**

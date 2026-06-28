@@ -4,7 +4,11 @@ import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioRelRespVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioSyncReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityRelRespVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilitySyncReqVO;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiProjectScenarioRelDO;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiScenarioCapabilityRelDO;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
@@ -13,6 +17,9 @@ import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Collections;
+import java.util.List;
 
 import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
 
@@ -29,6 +36,66 @@ public class AiConfigRelationServiceImpl implements AiConfigRelationService {
     private final AiCapabilityMapper capabilityMapper;
     private final AiProjectScenarioRelMapper projectScenarioRelMapper;
     private final AiScenarioCapabilityRelMapper scenarioCapabilityRelMapper;
+
+    /**
+     * 查询项目已绑定场景关系，供管理台恢复抽屉勾选状态。
+     *
+     * @param projectId 项目 ID
+     * @return 项目场景关系列表
+     */
+    @Override
+    public List<AdminAiProjectScenarioRelRespVO> listProjectScenarioRels(Long projectId) {
+        validateProjectExists(projectId);
+        return projectScenarioRelMapper.selectByProjectId(projectId).stream()
+                .map(this::toProjectScenarioRelResp)
+                .toList();
+    }
+
+    /**
+     * 按差异保存项目场景关系，避免全量替换误清空项目可用场景。
+     *
+     * @param req 差异保存请求
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void syncProjectScenarios(AdminAiProjectScenarioSyncReqVO req) {
+        validateProjectExists(req.getProjectId());
+        safeList(req.getAddScenarioIds()).forEach(scenarioId -> {
+            AdminAiProjectScenarioBindReqVO bindReq = new AdminAiProjectScenarioBindReqVO();
+            bindReq.setProjectId(req.getProjectId());
+            bindReq.setScenarioId(scenarioId);
+            bindProjectScenario(bindReq);
+        });
+        safeList(req.getRemoveScenarioIds()).forEach(scenarioId -> unbindProjectScenario(req.getProjectId(), scenarioId));
+    }
+
+    /**
+     * 查询场景已绑定能力关系，返回 priority 以支持抽屉内批量调整排序。
+     *
+     * @param scenarioId 场景 ID
+     * @return 场景能力关系列表
+     */
+    @Override
+    public List<AdminAiScenarioCapabilityRelRespVO> listScenarioCapabilityRels(Long scenarioId) {
+        validateScenarioExists(scenarioId);
+        return scenarioCapabilityRelMapper.selectByScenarioId(scenarioId).stream()
+                .map(this::toScenarioCapabilityRelResp)
+                .toList();
+    }
+
+    /**
+     * 按差异保存场景能力关系，一次提交新增、移除和 priority 更新。
+     *
+     * @param req 差异保存请求
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void syncScenarioCapabilities(AdminAiScenarioCapabilitySyncReqVO req) {
+        validateScenarioExists(req.getScenarioId());
+        safeList(req.getAddCapabilities()).forEach(item -> bindScenarioCapability(toScenarioCapabilityBindReq(req.getScenarioId(), item)));
+        safeList(req.getRemoveCapabilityIds()).forEach(capabilityId -> unbindScenarioCapability(req.getScenarioId(), capabilityId));
+        safeList(req.getUpdatePriorities()).forEach(item -> updateScenarioCapabilityPriority(req.getScenarioId(), item));
+    }
 
     /**
      * 绑定项目和场景，已存在时直接返回，避免重复插入触发唯一约束。
@@ -80,7 +147,7 @@ public class AiConfigRelationServiceImpl implements AiConfigRelationService {
         AiScenarioCapabilityRelDO rel = new AiScenarioCapabilityRelDO();
         rel.setScenarioId(req.getScenarioId());
         rel.setCapabilityId(req.getCapabilityId());
-        rel.setPriority(req.getPriority() == null ? DEFAULT_PRIORITY : req.getPriority());
+        rel.setPriority(defaultPriority(req.getPriority()));
         scenarioCapabilityRelMapper.insert(rel);
     }
 
@@ -97,6 +164,50 @@ public class AiConfigRelationServiceImpl implements AiConfigRelationService {
             return;
         }
         scenarioCapabilityRelMapper.deleteByUnique(scenarioId, capabilityId);
+    }
+
+    private AdminAiProjectScenarioRelRespVO toProjectScenarioRelResp(AiProjectScenarioRelDO rel) {
+        AdminAiProjectScenarioRelRespVO resp = new AdminAiProjectScenarioRelRespVO();
+        resp.setScenarioId(rel.getScenarioId());
+        return resp;
+    }
+
+    private AdminAiScenarioCapabilityRelRespVO toScenarioCapabilityRelResp(AiScenarioCapabilityRelDO rel) {
+        AdminAiScenarioCapabilityRelRespVO resp = new AdminAiScenarioCapabilityRelRespVO();
+        resp.setCapabilityId(rel.getCapabilityId());
+        resp.setPriority(rel.getPriority());
+        return resp;
+    }
+
+    private AdminAiScenarioCapabilityBindReqVO toScenarioCapabilityBindReq(
+            Long scenarioId,
+            AdminAiScenarioCapabilitySyncReqVO.CapabilityPriorityItem item) {
+        AdminAiScenarioCapabilityBindReqVO req = new AdminAiScenarioCapabilityBindReqVO();
+        req.setScenarioId(scenarioId);
+        req.setCapabilityId(item.getCapabilityId());
+        req.setPriority(item.getPriority());
+        return req;
+    }
+
+    private void updateScenarioCapabilityPriority(
+            Long scenarioId,
+            AdminAiScenarioCapabilitySyncReqVO.CapabilityPriorityItem item) {
+        if (scenarioCapabilityRelMapper.selectByUnique(scenarioId, item.getCapabilityId()).isEmpty()) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景能力关系不存在，请刷新后重试");
+        }
+        int updated = scenarioCapabilityRelMapper.updatePriorityByUnique(
+                scenarioId, item.getCapabilityId(), defaultPriority(item.getPriority()));
+        if (updated == 0) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景能力关系不存在，请刷新后重试");
+        }
+    }
+
+    private Integer defaultPriority(Integer priority) {
+        return priority == null ? DEFAULT_PRIORITY : priority;
+    }
+
+    private <T> List<T> safeList(List<T> list) {
+        return list == null ? Collections.emptyList() : list;
     }
 
     private void validateProjectExists(Long projectId) {

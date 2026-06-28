@@ -2,15 +2,21 @@ package com.ai.gateway.module.ai.relation.controller.admin;
 
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioRelRespVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioSyncReqVO;
 import com.ai.gateway.module.ai.relation.service.AiConfigRelationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 后台项目场景关系接口，用于配置项目可用场景范围。
@@ -20,6 +26,29 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AdminAiProjectScenarioRelController {
     private final AiConfigRelationService relationService;
+
+    /**
+     * 查询项目已绑定的场景关系。
+     *
+     * @param projectId 项目 ID
+     * @return 已绑定场景关系
+     */
+    @GetMapping("/list")
+    public CommonResult<List<AdminAiProjectScenarioRelRespVO>> list(@RequestParam("projectId") Long projectId) {
+        return CommonResult.success(relationService.listProjectScenarioRels(projectId));
+    }
+
+    /**
+     * 按差异保存项目场景关系。
+     *
+     * @param req 差异保存请求
+     * @return 是否成功
+     */
+    @PutMapping("/sync")
+    public CommonResult<Boolean> sync(@Valid @RequestBody AdminAiProjectScenarioSyncReqVO req) {
+        relationService.syncProjectScenarios(req);
+        return CommonResult.success(true);
+    }
 
     /**
      * 绑定项目和场景。
