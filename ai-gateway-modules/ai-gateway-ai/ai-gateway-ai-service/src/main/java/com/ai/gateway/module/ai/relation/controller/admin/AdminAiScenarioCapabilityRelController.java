@@ -2,8 +2,8 @@ package com.ai.gateway.module.ai.relation.controller.admin;
 
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityPriorityReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityRelRespVO;
-import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilitySyncReqVO;
 import com.ai.gateway.module.ai.relation.service.AiConfigRelationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -39,18 +39,6 @@ public class AdminAiScenarioCapabilityRelController {
     }
 
     /**
-     * 按差异保存场景能力关系。
-     *
-     * @param req 差异保存请求
-     * @return 是否成功
-     */
-    @PutMapping("/sync")
-    public CommonResult<Boolean> sync(@Valid @RequestBody AdminAiScenarioCapabilitySyncReqVO req) {
-        relationService.syncScenarioCapabilities(req);
-        return CommonResult.success(true);
-    }
-
-    /**
      * 绑定场景和能力。
      *
      * @param req 绑定请求
@@ -59,6 +47,21 @@ public class AdminAiScenarioCapabilityRelController {
     @PostMapping("/bind")
     public CommonResult<Boolean> bind(@Valid @RequestBody AdminAiScenarioCapabilityBindReqVO req) {
         relationService.bindScenarioCapability(req);
+        return CommonResult.success(true);
+    }
+
+    /**
+     * 单项更新场景能力 priority。
+     *
+     * 绑定能力抽屉采用实时保存后，priority 变化不再走批量差异保存，而是对当前
+     * 关系立即持久化。
+     *
+     * @param req priority 更新请求
+     * @return 是否成功
+     */
+    @PutMapping("/priority")
+    public CommonResult<Boolean> updatePriority(@Valid @RequestBody AdminAiScenarioCapabilityPriorityReqVO req) {
+        relationService.updateScenarioCapabilityPriority(req);
         return CommonResult.success(true);
     }
 

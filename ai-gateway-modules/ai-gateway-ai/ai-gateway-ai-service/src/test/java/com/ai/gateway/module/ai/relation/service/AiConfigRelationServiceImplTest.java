@@ -9,8 +9,8 @@ import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScena
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioRelRespVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioSyncReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityPriorityReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityRelRespVO;
-import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilitySyncReqVO;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiProjectScenarioRelDO;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiScenarioCapabilityRelDO;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
@@ -164,43 +164,29 @@ class AiConfigRelationServiceImplTest {
     }
 
     /**
-     * 场景能力差异保存应支持新增、移除和 priority 更新，保证抽屉一次保存完整生效。
+     * 单项更新场景能力 priority 应只修改已存在关系，避免实时保存误创建隐式绑定。
      */
     @Test
-    void syncScenarioCapabilities_shouldApplyAddRemoveAndPriorityDiffs() {
-        AdminAiScenarioCapabilitySyncReqVO req = new AdminAiScenarioCapabilitySyncReqVO();
-        req.setScenarioId(2L);
-        req.setAddCapabilities(List.of(capabilityPriorityItem(3L, 8)));
-        req.setRemoveCapabilityIds(List.of(4L));
-        req.setUpdatePriorities(List.of(capabilityPriorityItem(5L, 1)));
-        when(scenarioMapper.selectById(2L)).thenReturn(scenario());
-        when(capabilityMapper.selectById(3L)).thenReturn(capability());
-        when(scenarioCapabilityRelMapper.selectByUnique(2L, 3L)).thenReturn(Optional.empty());
-        when(scenarioCapabilityRelMapper.selectByUnique(2L, 4L)).thenReturn(Optional.of(new AiScenarioCapabilityRelDO()));
-        when(scenarioCapabilityRelMapper.selectByUnique(2L, 5L)).thenReturn(Optional.of(new AiScenarioCapabilityRelDO()));
+    void updateScenarioCapabilityPriority_shouldUpdateExistingRelation() {
+        AdminAiScenarioCapabilityPriorityReqVO req = scenarioCapabilityPriorityReq(2L, 5L, 1);
         when(scenarioCapabilityRelMapper.updatePriorityByUnique(2L, 5L, 1)).thenReturn(1);
 
-        relationService.syncScenarioCapabilities(req);
+        relationService.updateScenarioCapabilityPriority(req);
 
-        verify(scenarioCapabilityRelMapper).insert(any(AiScenarioCapabilityRelDO.class));
-        verify(scenarioCapabilityRelMapper).deleteByUnique(2L, 4L);
         verify(scenarioCapabilityRelMapper).updatePriorityByUnique(2L, 5L, 1);
     }
 
     /**
-     * 更新未绑定能力的 priority 应报错，避免前端基于过期快照覆盖不存在的关系。
+     * 单项更新缺失关系时应报错，避免前端基于过期抽屉状态覆盖不存在的关系。
      */
     @Test
-    void syncScenarioCapabilities_shouldRejectPriorityUpdateWhenRelationMissing() {
-        AdminAiScenarioCapabilitySyncReqVO req = new AdminAiScenarioCapabilitySyncReqVO();
-        req.setScenarioId(2L);
-        req.setUpdatePriorities(List.of(capabilityPriorityItem(5L, 1)));
-        when(scenarioMapper.selectById(2L)).thenReturn(scenario());
-        when(scenarioCapabilityRelMapper.selectByUnique(2L, 5L)).thenReturn(Optional.empty());
+    void updateScenarioCapabilityPriority_shouldRejectMissingRelation() {
+        AdminAiScenarioCapabilityPriorityReqVO req = scenarioCapabilityPriorityReq(2L, 5L, 1);
+        when(scenarioCapabilityRelMapper.updatePriorityByUnique(2L, 5L, 1)).thenReturn(0);
 
-        assertThrows(ServiceException.class, () -> relationService.syncScenarioCapabilities(req));
+        assertThrows(ServiceException.class, () -> relationService.updateScenarioCapabilityPriority(req));
 
-        verify(scenarioCapabilityRelMapper, never()).updatePriorityByUnique(2L, 5L, 1);
+        verify(scenarioCapabilityRelMapper).updatePriorityByUnique(2L, 5L, 1);
     }
 
     /**
@@ -256,12 +242,13 @@ class AiConfigRelationServiceImplTest {
         return req;
     }
 
-    private AdminAiScenarioCapabilitySyncReqVO.CapabilityPriorityItem capabilityPriorityItem(Long capabilityId, Integer priority) {
-        AdminAiScenarioCapabilitySyncReqVO.CapabilityPriorityItem item =
-                new AdminAiScenarioCapabilitySyncReqVO.CapabilityPriorityItem();
-        item.setCapabilityId(capabilityId);
-        item.setPriority(priority);
-        return item;
+    private AdminAiScenarioCapabilityPriorityReqVO scenarioCapabilityPriorityReq(
+            Long scenarioId, Long capabilityId, Integer priority) {
+        AdminAiScenarioCapabilityPriorityReqVO req = new AdminAiScenarioCapabilityPriorityReqVO();
+        req.setScenarioId(scenarioId);
+        req.setCapabilityId(capabilityId);
+        req.setPriority(priority);
+        return req;
     }
 
     private AiProjectDO project() {

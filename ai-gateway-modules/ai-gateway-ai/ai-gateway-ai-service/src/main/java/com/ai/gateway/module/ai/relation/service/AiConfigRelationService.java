@@ -4,8 +4,8 @@ import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScena
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioRelRespVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiProjectScenarioSyncReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityBindReqVO;
+import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityPriorityReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityRelRespVO;
-import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilitySyncReqVO;
 
 import java.util.List;
 
@@ -37,11 +37,11 @@ public interface AiConfigRelationService {
     List<AdminAiScenarioCapabilityRelRespVO> listScenarioCapabilityRels(Long scenarioId);
 
     /**
-     * 按差异保存场景能力关系，新增、移除和 priority 更新在同一事务中完成。
+     * 单项更新场景能力关系 priority。
      *
-     * @param req 差异保存请求
+     * @param req priority 更新请求
      */
-    void syncScenarioCapabilities(AdminAiScenarioCapabilitySyncReqVO req);
+    void updateScenarioCapabilityPriority(AdminAiScenarioCapabilityPriorityReqVO req);
 
     /**
      * 绑定项目和场景，重复绑定按成功处理。
@@ -73,4 +73,3 @@ public interface AiConfigRelationService {
      */
     void unbindScenarioCapability(Long scenarioId, Long capabilityId);
 }
-
