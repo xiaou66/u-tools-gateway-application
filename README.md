@@ -61,3 +61,60 @@ AI_GATEWAY_REDIS_DATABASE=0
 ```
 
 生产环境继续使用 `application-prod.properties`，其中数据库地址、账号、密码没有默认值。缺少必填环境变量时应用应启动失败，这是为了避免误连本地库、测试库或过期生产库。
+
+## MCP 只读上下文服务
+
+应用默认启用 Spring AI WebMVC MCP Server：
+
+```properties
+spring.ai.mcp.server.enabled=true
+spring.ai.mcp.server.name=ai-gateway
+spring.ai.mcp.server.version=0.1.0
+spring.ai.mcp.server.protocol=STREAMABLE
+```
+
+本地联调时，如需使用 `test1` 测试 token，需要显式设置：
+
+```bash
+export AI_GATEWAY_DEV_TEST_TOKEN_ENABLED=true
+```
+
+Streamable HTTP 配置样例：
+
+```json
+{
+  "mcpServers": {
+    "ai-gateway": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "token": "test1"
+      }
+    }
+  }
+}
+```
+
+如客户端暂不兼容 Streamable HTTP，可切换到 SSE：
+
+```bash
+export AI_GATEWAY_MCP_SERVER_PROTOCOL=SSE
+```
+
+SSE 配置样例：
+
+```json
+{
+  "mcpServers": {
+    "ai-gateway": {
+      "type": "sse",
+      "url": "http://localhost:8080/sse",
+      "headers": {
+        "token": "test1"
+      }
+    }
+  }
+}
+```
+
+当前只暴露只读工具：`list_projects`、`list_scenarios`、`prepare_task_context`、`recommend_capabilities`、`get_capability_context`。`invoke_capability` 和 HTTP Proxy Tool 不在当前版本范围内。
