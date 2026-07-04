@@ -31,8 +31,10 @@ import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiScenarioCapabilityRelMapper;
 import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
 import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
-import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiSkillFileSnapshotDO;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiSkillFileSnapshotMapper;
 import com.ai.gateway.module.ai.task.dto.PrepareTaskCommand;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import com.ai.gateway.module.ai.task.service.TaskPreparationService;
@@ -72,7 +74,8 @@ public class McpContextToolServiceImpl implements McpContextToolService {
     private final AiScenarioCapabilityRelMapper scenarioCapabilityRelMapper;
     private final AiCapabilityMapper capabilityMapper;
     private final AiCapabilityResourceRelMapper capabilityResourceRelMapper;
-    private final AiSkillMapper skillMapper;
+    private final AiInstalledSkillMapper installedSkillMapper;
+    private final AiSkillFileSnapshotMapper fileSnapshotMapper;
     private final TaskPreparationService taskPreparationService;
 
     /**
@@ -248,9 +251,9 @@ public class McpContextToolServiceImpl implements McpContextToolService {
         if (rels.isEmpty()) {
             return;
         }
-        Map<Long, AiSkillDO> skillMap = skillMap(rels);
+        Map<Long, AiInstalledSkillDO> skillMap = skillMap(rels);
         for (AiCapabilityResourceRelDO rel : rels) {
-            AiSkillDO skill = skillMap.get(rel.getResourceId());
+            AiInstalledSkillDO skill = skillMap.get(rel.getResourceId());
             if (skill == null || !CommonStatusEnum.isEnable(skill.getStatus())) {
                 continue;
             }
@@ -263,12 +266,21 @@ public class McpContextToolServiceImpl implements McpContextToolService {
         }
     }
 
-    private Map<Long, AiSkillDO> skillMap(List<AiCapabilityResourceRelDO> rels) {
+    private Map<Long, AiInstalledSkillDO> skillMap(List<AiCapabilityResourceRelDO> rels) {
         List<Long> skillIds = rels.stream().map(AiCapabilityResourceRelDO::getResourceId).toList();
-        Collection<AiSkillDO> skills = skillMapper.selectByIds(skillIds);
-        Map<Long, AiSkillDO> map = new LinkedHashMap<>();
+        Collection<AiInstalledSkillDO> skills = installedSkillMapper.selectByIds(skillIds);
+        Map<Long, AiInstalledSkillDO> map = new LinkedHashMap<>();
         skills.forEach(skill -> map.put(skill.getId(), skill));
         return map;
+    }
+
+    private String mainFileContent(AiInstalledSkillDO skill) {
+        return fileSnapshotMapper.selectListBySnapshotId(skill.getSnapshotId()).stream()
+                .filter(file -> skill.getMainFilePath().equals(file.getRelativePath()))
+                .map(AiSkillFileSnapshotDO::getTextContent)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse("");
     }
 
     private boolean isAllowed(AiCapabilityDO capability) {
@@ -309,11 +321,11 @@ public class McpContextToolServiceImpl implements McpContextToolService {
         return context;
     }
 
-    private SkillContext skillContext(AiSkillDO skill) {
+    private SkillContext skillContext(AiInstalledSkillDO skill) {
         SkillContext context = new SkillContext();
-        context.setKey(skill.getKey());
-        context.setVersion(skill.getVersion());
-        context.setContent(skill.getContent());
+        context.setKey(skill.getSkillKey());
+        context.setVersion("");
+        context.setContent(mainFileContent(skill));
         return context;
     }
 }

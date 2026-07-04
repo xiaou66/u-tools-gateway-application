@@ -25,8 +25,10 @@ import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiScenarioCapabilityRelMapper;
 import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
 import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
-import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiSkillFileSnapshotDO;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiSkillFileSnapshotMapper;
 import com.ai.gateway.module.ai.task.dto.PrepareTaskCommand;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import com.ai.gateway.module.ai.task.service.TaskPreparationService;
@@ -66,7 +68,10 @@ class McpContextToolServiceImplTest {
     @Mock
     private AiCapabilityResourceRelMapper capabilityResourceRelMapper;
     @Mock
-    private AiSkillMapper skillMapper;
+    private AiInstalledSkillMapper installedSkillMapper;
+
+    @Mock
+    private AiSkillFileSnapshotMapper fileSnapshotMapper;
     @Mock
     private TaskPreparationService taskPreparationService;
 
@@ -178,9 +183,11 @@ class McpContextToolServiceImplTest {
         when(capabilityResourceRelMapper.selectByCapabilityIdAndType(100L, AiCapabilityTypeConstants.SKILL)).thenReturn(List.of(
                 resourceRel(100L, 201L, 0),
                 resourceRel(100L, 202L, 1)));
-        when(skillMapper.selectByIds(List.of(201L, 202L))).thenReturn(List.of(
+        when(installedSkillMapper.selectByIds(List.of(201L, 202L))).thenReturn(List.of(
                 skill(201L, "debug-skill", "PROMPT"),
                 skill(202L, "debug-flow", AiSkillConstants.WORKFLOW)));
+        when(fileSnapshotMapper.selectListBySnapshotId(2010L)).thenReturn(List.of(skillFile(2010L, "debug-skill content")));
+        when(fileSnapshotMapper.selectListBySnapshotId(2020L)).thenReturn(List.of(skillFile(2020L, "debug-flow content")));
 
         GetCapabilityContextResponse response = service.getCapabilityContext(capabilityContextRequest("safe-capability"));
 
@@ -285,14 +292,22 @@ class McpContextToolServiceImplTest {
         return rel;
     }
 
-    private AiSkillDO skill(Long id, String key, String type) {
-        AiSkillDO skill = new AiSkillDO();
+    private AiInstalledSkillDO skill(Long id, String key, String type) {
+        AiInstalledSkillDO skill = new AiInstalledSkillDO();
         skill.setId(id);
-        skill.setKey(key);
+        skill.setSkillKey(key);
         skill.setType(type);
-        skill.setVersion("1.0.0");
-        skill.setContent(key + " content");
+        skill.setSnapshotId(id * 10);
+        skill.setMainFilePath("SKILL.md");
         skill.setStatus(CommonStatusEnum.ENABLE.getStatus());
         return skill;
+    }
+
+    private AiSkillFileSnapshotDO skillFile(Long snapshotId, String content) {
+        AiSkillFileSnapshotDO file = new AiSkillFileSnapshotDO();
+        file.setSnapshotId(snapshotId);
+        file.setRelativePath("SKILL.md");
+        file.setTextContent(content);
+        return file;
     }
 }

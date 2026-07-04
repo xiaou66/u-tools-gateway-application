@@ -12,8 +12,8 @@ import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
-import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
 import com.ai.gateway.module.system.api.tag.TagApi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,10 +51,10 @@ class AiCapabilityServiceImplTest {
     private AiCapabilityResourceRelMapper resourceRelMapper;
 
     /**
-     * Skill Mapper。
+     * 运行态 Skill Mapper。
      */
     @Mock
-    private AiSkillMapper skillMapper;
+    private AiInstalledSkillMapper installedSkillMapper;
 
     /**
      * 标签跨模块 API。
@@ -160,7 +160,7 @@ class AiCapabilityServiceImplTest {
     void bindCapabilityResource_shouldAllowDisabledSkillCandidate() {
         AdminAiCapabilityResourceBindReqVO req = bindReq(50L, AiCapabilityTypeConstants.SKILL, 60L);
         when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
-        when(skillMapper.selectById(60L)).thenReturn(skill(60L));
+        when(installedSkillMapper.selectById(60L)).thenReturn(skill(60L));
         when(resourceRelMapper.selectOne(50L, AiCapabilityTypeConstants.SKILL, 60L)).thenReturn(Optional.empty());
 
         capabilityService.bindCapabilityResource(req);
@@ -175,7 +175,7 @@ class AiCapabilityServiceImplTest {
     void bindCapabilityResource_shouldIgnoreExistingRelation() {
         AdminAiCapabilityResourceBindReqVO req = bindReq(50L, AiCapabilityTypeConstants.SKILL, 60L);
         when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
-        when(skillMapper.selectById(60L)).thenReturn(skill(60L));
+        when(installedSkillMapper.selectById(60L)).thenReturn(skill(60L));
         when(resourceRelMapper.selectOne(50L, AiCapabilityTypeConstants.SKILL, 60L))
                 .thenReturn(Optional.of(resourceRel(50L, AiCapabilityTypeConstants.SKILL, 60L, 0)));
 
@@ -245,8 +245,8 @@ class AiCapabilityServiceImplTest {
         return rel;
     }
 
-    private AiSkillDO skill(Long id) {
-        AiSkillDO skill = new AiSkillDO();
+    private AiInstalledSkillDO skill(Long id) {
+        AiInstalledSkillDO skill = new AiInstalledSkillDO();
         skill.setId(id);
         return skill;
     }

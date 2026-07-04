@@ -4,7 +4,7 @@ package com.ai.gateway.module.ai.common.enums;
  * AI 能力资源类型常量，定义能力包可绑定的资源类型。
  */
 public interface AiCapabilityTypeConstants {
-    /** Skill 资源，包含 Prompt、SOP、Workflow、知识和客户端执行说明。 */
+    /** Skill 能力资源类型，当前只允许绑定 InstalledSkill，不再指向旧 ai_skill 表。 */
     String SKILL = "SKILL";
 
     /** HTTP 工具资源，后续指向 ai_tool 中的 HTTP_PROXY 工具。 */

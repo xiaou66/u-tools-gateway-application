@@ -17,8 +17,10 @@ import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiScenarioCapabilityRelMapper;
 import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
 import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
-import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiSkillFileSnapshotDO;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiSkillFileSnapshotMapper;
 import com.ai.gateway.module.ai.task.dto.PrepareTaskCommand;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +49,8 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
     private final AiScenarioMapper scenarioMapper;
     private final AiCapabilityMapper capabilityMapper;
     private final AiCapabilityResourceRelMapper capabilityResourceRelMapper;
-    private final AiSkillMapper skillMapper;
+    private final AiInstalledSkillMapper installedSkillMapper;
+    private final AiSkillFileSnapshotMapper fileSnapshotMapper;
     private final AiProjectScenarioRelMapper projectScenarioRelMapper;
     private final AiScenarioCapabilityRelMapper scenarioCapabilityRelMapper;
 
@@ -149,7 +152,7 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
     }
 
     private void fillSkillContext(PreparedTaskContext context, AiCapabilityDO capability) {
-        for (AiSkillDO skill : loadEnabledSkills(capability.getId())) {
+        for (AiInstalledSkillDO skill : loadEnabledSkills(capability.getId())) {
             if (AiSkillConstants.WORKFLOW.equals(skill.getType()) && context.getWorkflow() == null) {
                 context.setWorkflow(workflowInfo(skill));
                 continue;
@@ -158,13 +161,13 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
         }
     }
 
-    private List<AiSkillDO> loadEnabledSkills(Long capabilityId) {
+    private List<AiInstalledSkillDO> loadEnabledSkills(Long capabilityId) {
         List<AiCapabilityResourceRelDO> rels = capabilityResourceRelMapper
                 .selectByCapabilityIdAndType(capabilityId, AiCapabilityTypeConstants.SKILL);
         if (rels.isEmpty()) {
             return List.of();
         }
-        Map<Long, AiSkillDO> skillMap = skillMap(rels);
+        Map<Long, AiInstalledSkillDO> skillMap = skillMap(rels);
         return rels.stream()
                 .map(rel -> skillMap.get(rel.getResourceId()))
                 .filter(Objects::nonNull)
@@ -172,12 +175,21 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
                 .toList();
     }
 
-    private Map<Long, AiSkillDO> skillMap(List<AiCapabilityResourceRelDO> rels) {
+    private Map<Long, AiInstalledSkillDO> skillMap(List<AiCapabilityResourceRelDO> rels) {
         List<Long> skillIds = rels.stream().map(AiCapabilityResourceRelDO::getResourceId).toList();
-        Collection<AiSkillDO> skills = skillMapper.selectByIds(skillIds);
-        Map<Long, AiSkillDO> map = new LinkedHashMap<>();
+        Collection<AiInstalledSkillDO> skills = installedSkillMapper.selectByIds(skillIds);
+        Map<Long, AiInstalledSkillDO> map = new LinkedHashMap<>();
         skills.forEach(skill -> map.put(skill.getId(), skill));
         return map;
+    }
+
+    private String mainFileContent(AiInstalledSkillDO skill) {
+        return fileSnapshotMapper.selectListBySnapshotId(skill.getSnapshotId()).stream()
+                .filter(file -> skill.getMainFilePath().equals(file.getRelativePath()))
+                .map(AiSkillFileSnapshotDO::getTextContent)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse("");
     }
 
     private PreparedTaskContext.ProjectInfo projectInfo(AiProjectDO project) {
@@ -212,18 +224,18 @@ public class TaskPreparationServiceImpl implements TaskPreparationService {
         return info;
     }
 
-    private PreparedTaskContext.SkillInfo skillInfo(AiSkillDO skill) {
+    private PreparedTaskContext.SkillInfo skillInfo(AiInstalledSkillDO skill) {
         PreparedTaskContext.SkillInfo info = new PreparedTaskContext.SkillInfo();
-        info.setKey(skill.getKey());
-        info.setVersion(skill.getVersion());
-        info.setContent(skill.getContent());
+        info.setKey(skill.getSkillKey());
+        info.setVersion("");
+        info.setContent(mainFileContent(skill));
         return info;
     }
 
-    private PreparedTaskContext.WorkflowInfo workflowInfo(AiSkillDO skill) {
+    private PreparedTaskContext.WorkflowInfo workflowInfo(AiInstalledSkillDO skill) {
         PreparedTaskContext.WorkflowInfo info = new PreparedTaskContext.WorkflowInfo();
-        info.setKey(skill.getKey());
-        info.setContent(skill.getContent());
+        info.setKey(skill.getSkillKey());
+        info.setContent(mainFileContent(skill));
         return info;
     }
 }

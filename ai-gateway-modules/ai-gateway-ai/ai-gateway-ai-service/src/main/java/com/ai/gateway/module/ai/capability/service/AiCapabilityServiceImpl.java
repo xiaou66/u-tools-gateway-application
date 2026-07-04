@@ -20,7 +20,7 @@ import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMap
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
 import com.ai.gateway.module.system.api.tag.TagApi;
 import com.ai.gateway.module.system.api.tag.constants.SystemTagConstants;
 import com.ai.gateway.module.system.api.tag.dto.TagListReqDTO;
@@ -52,7 +52,7 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
 
     private final AiCapabilityMapper capabilityMapper;
     private final AiCapabilityResourceRelMapper resourceRelMapper;
-    private final AiSkillMapper skillMapper;
+    private final AiInstalledSkillMapper installedSkillMapper;
     private final TagApi tagApi;
 
     /** 创建能力。 */
@@ -175,7 +175,7 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
 
     private void validateResourceExists(String resourceType, Long resourceId) {
         validateAllowedResourceType(resourceType);
-        if (AiCapabilityTypeConstants.SKILL.equals(resourceType) && skillMapper.selectById(resourceId) != null) {
+        if (AiCapabilityTypeConstants.SKILL.equals(resourceType) && installedSkillMapper.selectById(resourceId) != null) {
             return;
         }
         throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力资源不存在");

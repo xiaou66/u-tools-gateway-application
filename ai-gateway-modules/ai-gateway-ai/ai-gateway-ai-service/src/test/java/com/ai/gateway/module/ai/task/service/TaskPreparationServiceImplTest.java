@@ -16,8 +16,10 @@ import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
 import com.ai.gateway.module.ai.relation.dal.mapper.AiScenarioCapabilityRelMapper;
 import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
 import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
-import com.ai.gateway.module.ai.skill.dal.dataobject.AiSkillDO;
-import com.ai.gateway.module.ai.skill.dal.mapper.AiSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
+import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiSkillFileSnapshotDO;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
+import com.ai.gateway.module.ai.skill.source.dal.mapper.AiSkillFileSnapshotMapper;
 import com.ai.gateway.module.ai.task.dto.PrepareTaskCommand;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import org.junit.jupiter.api.Test;
@@ -66,7 +68,10 @@ class TaskPreparationServiceImplTest {
      * Skill Mapper，用于读取 Skill 和 Workflow 内容。
      */
     @Mock
-    private AiSkillMapper skillMapper;
+    private AiInstalledSkillMapper installedSkillMapper;
+
+    @Mock
+    private AiSkillFileSnapshotMapper fileSnapshotMapper;
 
     /**
      * 项目场景关系 Mapper，用于后续项目可用场景校验。
@@ -147,9 +152,11 @@ class TaskPreparationServiceImplTest {
         when(capabilityResourceRelMapper.selectByCapabilityIdAndType(101L, AiCapabilityTypeConstants.SKILL)).thenReturn(List.of(
                 resourceRel(101L, 202L, 0),
                 resourceRel(101L, 201L, 1)));
-        when(skillMapper.selectByIds(List.of(202L, 201L))).thenReturn(List.of(
+        when(installedSkillMapper.selectByIds(List.of(202L, 201L))).thenReturn(List.of(
                 skill(201L, "second-skill", "后读取", "PROMPT"),
                 skill(202L, "first-skill", "先读取", "PROMPT")));
+        when(fileSnapshotMapper.selectListBySnapshotId(2010L)).thenReturn(List.of(skillFile(2010L, "后读取")));
+        when(fileSnapshotMapper.selectListBySnapshotId(2020L)).thenReturn(List.of(skillFile(2020L, "先读取")));
 
         PreparedTaskContext context = taskPreparationService.prepare(command("default-review"));
 
@@ -167,8 +174,9 @@ class TaskPreparationServiceImplTest {
                 capability(101L, "review-flow", AiRiskLevelConstants.LOW)));
         when(capabilityResourceRelMapper.selectByCapabilityIdAndType(101L, AiCapabilityTypeConstants.SKILL)).thenReturn(List.of(
                 resourceRel(101L, 202L, 0)));
-        when(skillMapper.selectByIds(List.of(202L))).thenReturn(List.of(
+        when(installedSkillMapper.selectByIds(List.of(202L))).thenReturn(List.of(
                 skill(202L, "review-flow", "1. 读取 diff\n2. 输出问题", AiSkillConstants.WORKFLOW)));
+        when(fileSnapshotMapper.selectListBySnapshotId(2020L)).thenReturn(List.of(skillFile(2020L, "1. 读取 diff\n2. 输出问题")));
 
         PreparedTaskContext context = taskPreparationService.prepare(command("default-review"));
 
@@ -262,14 +270,22 @@ class TaskPreparationServiceImplTest {
         return rel;
     }
 
-    private AiSkillDO skill(Long id, String key, String content, String type) {
-        AiSkillDO skill = new AiSkillDO();
+    private AiInstalledSkillDO skill(Long id, String key, String content, String type) {
+        AiInstalledSkillDO skill = new AiInstalledSkillDO();
         skill.setId(id);
-        skill.setKey(key);
+        skill.setSkillKey(key);
         skill.setType(type);
-        skill.setVersion("1.0.0");
-        skill.setContent(content);
+        skill.setSnapshotId(id * 10);
+        skill.setMainFilePath("SKILL.md");
         skill.setStatus(CommonStatusEnum.ENABLE.getStatus());
         return skill;
+    }
+
+    private AiSkillFileSnapshotDO skillFile(Long snapshotId, String content) {
+        AiSkillFileSnapshotDO file = new AiSkillFileSnapshotDO();
+        file.setSnapshotId(snapshotId);
+        file.setRelativePath("SKILL.md");
+        file.setTextContent(content);
+        return file;
     }
 }
