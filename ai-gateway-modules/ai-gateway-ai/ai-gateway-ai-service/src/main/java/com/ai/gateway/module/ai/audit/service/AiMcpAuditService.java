@@ -21,6 +21,11 @@ public interface AiMcpAuditService {
     String STATUS_FAILED = "failed";
 
     /**
+     * 请求可能已在外部执行但响应丢失，调用方不得据此自动重试。
+     */
+    String STATUS_UNKNOWN = "unknown";
+
+    /**
      * 记录 MCP 工具调用审计。
      *
      * @param command 审计记录命令

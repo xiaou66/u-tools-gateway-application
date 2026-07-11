@@ -73,7 +73,7 @@ class RemoteExternalMcpClientTest {
         McpSchema.CallToolRequest request = new McpSchema.CallToolRequest("write", Map.of("value", "x"));
         when(client.callTool(request)).thenThrow(new IllegalStateException("response lost"));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(ExternalMcpCallResultUnknownException.class,
                 () -> externalClient.callTool(server, "write", Map.of("value", "x")));
 
         verify(client, times(1)).callTool(request);

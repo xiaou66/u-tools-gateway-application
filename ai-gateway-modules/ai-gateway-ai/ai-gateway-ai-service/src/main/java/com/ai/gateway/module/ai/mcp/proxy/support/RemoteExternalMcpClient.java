@@ -51,7 +51,11 @@ public class RemoteExternalMcpClient implements ExternalMcpClient {
     @Override
     public Object callTool(AiMcpServerDO server, String toolName, Map<String, Object> arguments) {
         McpSyncClient client = sessionManager.getOrCreate(server);
-        return client.callTool(new McpSchema.CallToolRequest(toolName, arguments));
+        try {
+            return client.callTool(new McpSchema.CallToolRequest(toolName, arguments));
+        } catch (RuntimeException ex) {
+            throw new ExternalMcpCallResultUnknownException(ex);
+        }
     }
 
     private List<ExternalMcpToolDescriptor> listToolsOnce(AiMcpServerDO server) {

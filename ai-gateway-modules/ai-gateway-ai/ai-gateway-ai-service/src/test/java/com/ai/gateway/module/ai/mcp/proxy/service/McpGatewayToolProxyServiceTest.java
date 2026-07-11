@@ -10,11 +10,13 @@ import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpClient;
 import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpServerDO;
 import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
 import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
@@ -40,6 +42,8 @@ class McpGatewayToolProxyServiceTest {
     private ExternalMcpClient externalMcpClient;
     @Mock
     private AiMcpAuditService auditService;
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks
     private McpGatewayToolProxyService proxyService;
@@ -48,7 +52,7 @@ class McpGatewayToolProxyServiceTest {
      * 可见工具调用成功时应转发到外部 MCP Client，并记录外部工具成功审计。
      */
     @Test
-    void callTool_shouldCallExternalClientAndRecordSuccessAudit() {
+    void callTool_shouldCallExternalClientAndRecordSuccessAudit() throws Exception {
         McpAccessContext context = new McpAccessContext(7L, 9L, "gateway", "bugfix");
         GatewayMcpToolDescriptor descriptor = descriptor();
         AiMcpServerDO server = server();
@@ -70,6 +74,11 @@ class McpGatewayToolProxyServiceTest {
         assertEquals("jira", captor.getValue().getServerKey());
         assertEquals("search_issue", captor.getValue().getExternalToolName());
         assertEquals(AiMcpAuditService.STATUS_SUCCESS, captor.getValue().getResultStatus());
+        var requestMetadata = objectMapper.readTree(captor.getValue().getRequestSummaryJson());
+        var responseMetadata = objectMapper.readTree(captor.getValue().getResponseSummaryJson());
+        assertEquals("q", requestMetadata.get("argumentKeys").get(0).textValue());
+        assertEquals(13, requestMetadata.get("requestBytes").intValue());
+        assertEquals(11, responseMetadata.get("responseBytes").intValue());
     }
 
     /**
@@ -88,6 +97,7 @@ class McpGatewayToolProxyServiceTest {
                 "jira.search_issue",
                 "搜索 Jira issue",
                 "{}",
+                5L,
                 "jira",
                 "search_issue",
                 AiRiskLevelConstants.LOW);

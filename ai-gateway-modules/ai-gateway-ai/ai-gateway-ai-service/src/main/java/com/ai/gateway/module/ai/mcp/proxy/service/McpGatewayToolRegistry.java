@@ -163,6 +163,7 @@ public class McpGatewayToolRegistry {
                 tool.getExposedName(),
                 tool.getDescription(),
                 tool.getInputSchemaJson(),
+                server.getId(),
                 server.getKey(),
                 tool.getName(),
                 tool.getRiskLevel()));
