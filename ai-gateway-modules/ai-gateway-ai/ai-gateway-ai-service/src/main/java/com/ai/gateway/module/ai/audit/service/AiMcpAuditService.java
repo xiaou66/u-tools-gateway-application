@@ -65,9 +65,44 @@ public interface AiMcpAuditService {
         private String capabilityKey;
 
         /**
+         * 工具来源，内置工具或外部 MCP 代理工具。
+         */
+        private String toolSource;
+
+        /**
+         * MCP Access Token ID。
+         */
+        private Long tokenId;
+
+        /**
+         * 外部 MCP Server 标识。
+         */
+        private String serverKey;
+
+        /**
+         * 外部 MCP 原始工具名。
+         */
+        private String externalToolName;
+
+        /**
+         * 调用耗时，单位毫秒。
+         */
+        private Long durationMs;
+
+        /**
          * 请求摘要。
          */
         private String requestSummary;
+
+        /**
+         * JSON 请求摘要。
+         */
+        private String requestSummaryJson;
+
+        /**
+         * JSON 响应摘要。
+         */
+        private String responseSummaryJson;
 
         /**
          * 结果状态。

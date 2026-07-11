@@ -21,6 +21,8 @@ public class AiMcpAuditServiceImpl implements AiMcpAuditService {
 
     private static final int ERROR_MAX_LENGTH = 512;
 
+    private static final int JSON_SUMMARY_MAX_LENGTH = 1024;
+
     private final AiMcpAuditLogMapper auditLogMapper;
 
     /**
@@ -45,7 +47,14 @@ public class AiMcpAuditServiceImpl implements AiMcpAuditService {
         log.setProjectKey(command.getProjectKey());
         log.setScenarioKey(command.getScenarioKey());
         log.setCapabilityKey(command.getCapabilityKey());
+        log.setToolSource(command.getToolSource());
+        log.setTokenId(command.getTokenId());
+        log.setServerKey(command.getServerKey());
+        log.setExternalToolName(command.getExternalToolName());
+        log.setDurationMs(command.getDurationMs());
         log.setRequestSummary(truncate(command.getRequestSummary(), SUMMARY_MAX_LENGTH));
+        log.setRequestSummaryJson(truncate(command.getRequestSummaryJson(), JSON_SUMMARY_MAX_LENGTH));
+        log.setResponseSummaryJson(truncate(command.getResponseSummaryJson(), JSON_SUMMARY_MAX_LENGTH));
         log.setResultStatus(command.getResultStatus());
         log.setErrorMessage(truncate(command.getErrorMessage(), ERROR_MAX_LENGTH));
         return log;

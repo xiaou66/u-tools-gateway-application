@@ -55,9 +55,44 @@ public class AiMcpAuditLogDO extends BaseDO {
     private String capabilityKey;
 
     /**
+     * 工具来源，区分内置上下文工具和 Gateway 代理的外部 MCP 工具。
+     */
+    private String toolSource;
+
+    /**
+     * 用户 MCP Access Token ID。
+     */
+    private Long tokenId;
+
+    /**
+     * 外部 MCP Server 标识。
+     */
+    private String serverKey;
+
+    /**
+     * 外部 MCP 原始工具名。
+     */
+    private String externalToolName;
+
+    /**
+     * 工具调用耗时，单位毫秒。
+     */
+    private Long durationMs;
+
+    /**
      * 请求摘要，不保存完整请求体或响应体。
      */
     private String requestSummary;
+
+    /**
+     * JSON 格式请求摘要，避免保存完整参数。
+     */
+    private String requestSummaryJson;
+
+    /**
+     * JSON 格式响应摘要，避免保存完整响应体。
+     */
+    private String responseSummaryJson;
 
     /**
      * 调用结果状态，取值为 success 或 failed。

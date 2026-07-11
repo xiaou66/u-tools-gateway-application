@@ -23,6 +23,8 @@ import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ProjectItem;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.RecommendCapabilitiesResponse;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ScenarioItem;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.SkillContext;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
+import com.ai.gateway.module.ai.mcp.token.support.McpAccessContextHolder;
 import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiProjectScenarioRelDO;
@@ -86,6 +88,12 @@ public class McpContextToolServiceImpl implements McpContextToolService {
      */
     @Override
     public ListProjectsResponse listProjects(ListProjectsRequest request) {
+        McpAccessContext context = McpAccessContextHolder.get();
+        if (context != null) {
+            ListProjectsResponse response = new ListProjectsResponse();
+            response.setProjects(List.of(projectItem(findEnabledProject(context.projectKey()))));
+            return response;
+        }
         List<AiProjectDO> projects = projectMapper.selectList(new LambdaQueryWrapper<AiProjectDO>()
                 .eq(AiProjectDO::getStatus, CommonStatusEnum.ENABLE.getStatus())
                 .orderByDesc(AiProjectDO::getId));
@@ -102,7 +110,16 @@ public class McpContextToolServiceImpl implements McpContextToolService {
      */
     @Override
     public ListScenariosResponse listScenarios(ListScenariosRequest request) {
-        AiProjectDO project = findEnabledProject(request.getProjectKey());
+        AiProjectDO project = findAccessProject(request.getProjectKey());
+        McpAccessContext context = McpAccessContextHolder.get();
+        if (context != null && StringUtils.hasText(context.scenarioKey())) {
+            AiScenarioDO scenario = findEnabledScenario(context.scenarioKey());
+            ListScenariosResponse response = new ListScenariosResponse();
+            response.setProjectKey(project.getKey());
+            response.setBindingMode(BINDING_MODE_PROJECT_BOUND);
+            response.setScenarios(List.of(scenarioItem(scenario)));
+            return response;
+        }
         List<AiProjectScenarioRelDO> rels = projectScenarioRelMapper.selectByProjectId(project.getId());
         ListScenariosResponse response = new ListScenariosResponse();
         response.setProjectKey(project.getKey());
@@ -124,11 +141,21 @@ public class McpContextToolServiceImpl implements McpContextToolService {
      */
     @Override
     public PreparedTaskContext prepareTaskContext(PrepareTaskContextRequest request) {
+        if (McpAccessContextHolder.get() == null) {
+            PrepareTaskCommand command = new PrepareTaskCommand();
+            command.setProjectKey(request.getProjectKey());
+            command.setTask(request.getTask());
+            command.setClientType(request.getClientType());
+            command.setExplicitScenarioKey(request.getExplicitScenarioKey());
+            return taskPreparationService.prepare(command);
+        }
+        AiProjectDO project = findAccessProject(request.getProjectKey());
+        AiScenarioDO scenario = resolveAccessScenario(project, request.getExplicitScenarioKey());
         PrepareTaskCommand command = new PrepareTaskCommand();
-        command.setProjectKey(request.getProjectKey());
+        command.setProjectKey(project.getKey());
         command.setTask(request.getTask());
         command.setClientType(request.getClientType());
-        command.setExplicitScenarioKey(request.getExplicitScenarioKey());
+        command.setExplicitScenarioKey(scenario.getKey());
         return taskPreparationService.prepare(command);
     }
 
@@ -140,8 +167,8 @@ public class McpContextToolServiceImpl implements McpContextToolService {
      */
     @Override
     public RecommendCapabilitiesResponse recommendCapabilities(RecommendCapabilitiesRequest request) {
-        AiProjectDO project = findEnabledProject(request.getProjectKey());
-        AiScenarioDO scenario = resolveScenario(project, request.getExplicitScenarioKey());
+        AiProjectDO project = findAccessProject(request.getProjectKey());
+        AiScenarioDO scenario = resolveAccessScenario(project, request.getExplicitScenarioKey());
         List<AiCapabilityDO> capabilities = loadCapabilities(scenario.getId());
         RecommendCapabilitiesResponse response = new RecommendCapabilitiesResponse();
         response.setProjectKey(project.getKey());
@@ -161,6 +188,7 @@ public class McpContextToolServiceImpl implements McpContextToolService {
     @Override
     public GetCapabilityContextResponse getCapabilityContext(GetCapabilityContextRequest request) {
         AiCapabilityDO capability = findEnabledCapability(request.getCapabilityKey());
+        validateCapabilityAllowedByAccessContext(capability);
         GetCapabilityContextResponse response = new GetCapabilityContextResponse();
         response.setCapability(capabilityContext(capability));
         response.setSkills(new ArrayList<>());
@@ -177,6 +205,17 @@ public class McpContextToolServiceImpl implements McpContextToolService {
                 .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目不存在或已禁用"));
     }
 
+    private AiProjectDO findAccessProject(String requestedProjectKey) {
+        McpAccessContext context = McpAccessContextHolder.get();
+        if (context == null) {
+            return findEnabledProject(requestedProjectKey);
+        }
+        if (StringUtils.hasText(requestedProjectKey) && !context.projectKey().equals(requestedProjectKey)) {
+            throw exception(GlobalErrorCodeConstants.FORBIDDEN, "MCP Token 无权访问该项目");
+        }
+        return findEnabledProject(context.projectKey());
+    }
+
     private AiScenarioDO resolveScenario(AiProjectDO project, String explicitScenarioKey) {
         String scenarioKey = explicitScenarioKey;
         if (!StringUtils.hasText(scenarioKey)) {
@@ -186,6 +225,23 @@ public class McpContextToolServiceImpl implements McpContextToolService {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目未配置默认场景");
         }
         return findEnabledScenario(scenarioKey);
+    }
+
+    private AiScenarioDO resolveAccessScenario(AiProjectDO project, String explicitScenarioKey) {
+        McpAccessContext context = McpAccessContextHolder.get();
+        if (context == null) {
+            return resolveScenario(project, explicitScenarioKey);
+        }
+        if (StringUtils.hasText(context.scenarioKey())) {
+            if (StringUtils.hasText(explicitScenarioKey) && !context.scenarioKey().equals(explicitScenarioKey)) {
+                throw exception(GlobalErrorCodeConstants.FORBIDDEN, "MCP Token 无权访问该场景");
+            }
+            return findEnabledScenario(context.scenarioKey());
+        }
+        if (StringUtils.hasText(explicitScenarioKey)) {
+            throw exception(GlobalErrorCodeConstants.FORBIDDEN, "MCP Token 未绑定场景时只能使用项目默认场景");
+        }
+        return resolveScenario(project, null);
     }
 
     private AiScenarioDO findEnabledScenario(String scenarioKey) {
@@ -198,6 +254,20 @@ public class McpContextToolServiceImpl implements McpContextToolService {
         return capabilityMapper.selectByKey(capabilityKey)
                 .filter(capability -> CommonStatusEnum.isEnable(capability.getStatus()))
                 .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力不存在或已禁用"));
+    }
+
+    private void validateCapabilityAllowedByAccessContext(AiCapabilityDO capability) {
+        McpAccessContext context = McpAccessContextHolder.get();
+        if (context == null) {
+            return;
+        }
+        AiProjectDO project = findAccessProject(context.projectKey());
+        AiScenarioDO scenario = resolveAccessScenario(project, null);
+        boolean bound = loadCapabilities(scenario.getId()).stream()
+                .anyMatch(boundCapability -> boundCapability.getKey().equals(capability.getKey()));
+        if (!bound) {
+            throw exception(GlobalErrorCodeConstants.FORBIDDEN, "能力未绑定到当前 MCP Token 场景");
+        }
     }
 
     private List<AiScenarioDO> loadAllEnabledScenarios() {

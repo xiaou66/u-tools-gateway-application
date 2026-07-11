@@ -1,0 +1,265 @@
+package com.ai.gateway.module.ai.mcp.server.service;
+
+import com.ai.gateway.framework.common.emums.CommonStatusEnum;
+import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
+import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
+import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
+import com.ai.gateway.module.ai.mcp.common.AiMcpConstants;
+import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpClient;
+import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpToolDescriptor;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerRespVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerUpdateReqVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpToolRespVO;
+import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpServerDO;
+import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpToolDO;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpToolMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
+
+/**
+ * 外部 MCP Server 服务实现，维护配置和工具快照同步。
+ */
+@Service
+@RequiredArgsConstructor
+public class AiMcpServerServiceImpl implements AiMcpServerService {
+    private static final Set<String> ALLOWED_TRANSPORTS = Set.of(
+            AiMcpConstants.TRANSPORT_HTTP,
+            AiMcpConstants.TRANSPORT_SSE,
+            AiMcpConstants.TRANSPORT_STREAMABLE_HTTP,
+            AiMcpConstants.TRANSPORT_STDIO);
+
+    private final AiMcpServerMapper serverMapper;
+    private final AiMcpToolMapper toolMapper;
+    private final ExternalMcpClient externalMcpClient;
+
+    /** 创建外部 MCP Server。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long createServer(AdminAiMcpServerCreateReqVO req) {
+        validateCreate(req);
+        AiMcpServerDO server = newServer(req);
+        serverMapper.insert(server);
+        return server.getId();
+    }
+
+    /** 更新外部 MCP Server，保留 key 稳定性。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateServer(AdminAiMcpServerUpdateReqVO req) {
+        AiMcpServerDO existing = validateServerExists(req.getId());
+        validateCommon(req.getTransport(), req.getRiskLevel());
+        AiMcpServerDO server = newServer(req);
+        server.setId(req.getId());
+        server.setKey(existing.getKey());
+        serverMapper.updateById(server);
+    }
+
+    /** 更新外部 MCP Server 状态。 */
+    @Override
+    public void updateServerStatus(AdminAiUpdateStatusReqVO req) {
+        validateStatus(req.getStatus());
+        validateServerExists(req.getId());
+        AiMcpServerDO server = new AiMcpServerDO();
+        server.setId(req.getId());
+        server.setStatus(req.getStatus());
+        serverMapper.updateById(server);
+    }
+
+    /** 分页查询 Server。 */
+    @Override
+    public PageResult<AdminAiMcpServerRespVO> pageServers(Long pageNo, Long pageSize) {
+        Page<AiMcpServerDO> page = serverMapper.selectPage(new Page<>(pageNo, pageSize), null);
+        return new PageResult<>(page.getRecords().stream().map(this::serverResp).toList(), page.getTotal());
+    }
+
+    /** 查询 Server 详情。 */
+    @Override
+    public AdminAiMcpServerRespVO getServer(Long id) {
+        return serverResp(validateServerExists(id));
+    }
+
+    /** 同步外部 MCP tools/list 为本地快照。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void syncTools(Long serverId) {
+        AiMcpServerDO server = validateServerExists(serverId);
+        rejectUnsupportedTransport(server);
+        try {
+            syncToolSnapshots(server, externalMcpClient.listTools(server));
+            markSyncSuccess(server);
+        } catch (RuntimeException ex) {
+            markSyncFailed(server, ex.getMessage());
+            throw ex;
+        }
+    }
+
+    /** 查询 Server 下工具快照。 */
+    @Override
+    public List<AdminAiMcpToolRespVO> listTools(Long serverId) {
+        validateServerExists(serverId);
+        return toolMapper.selectByServerId(serverId).stream().map(this::toolResp).toList();
+    }
+
+    private void syncToolSnapshots(AiMcpServerDO server, List<ExternalMcpToolDescriptor> descriptors) {
+        Map<String, AiMcpToolDO> existing = existingToolMap(server.getId());
+        LocalDateTime now = LocalDateTime.now();
+        Set<String> currentNames = descriptors.stream().map(ExternalMcpToolDescriptor::name).collect(Collectors.toSet());
+        descriptors.forEach(descriptor -> upsertTool(server, existing.get(descriptor.name()), descriptor, now));
+        existing.values().stream()
+                .filter(tool -> !currentNames.contains(tool.getName()))
+                .forEach(this::markRemoved);
+    }
+
+    private void upsertTool(
+            AiMcpServerDO server, AiMcpToolDO existing, ExternalMcpToolDescriptor descriptor, LocalDateTime now) {
+        AiMcpToolDO tool = existing == null ? new AiMcpToolDO() : existing;
+        fillTool(server, tool, descriptor, now);
+        if (existing == null) {
+            toolMapper.insert(tool);
+            return;
+        }
+        toolMapper.updateById(tool);
+    }
+
+    private void fillTool(
+            AiMcpServerDO server, AiMcpToolDO tool, ExternalMcpToolDescriptor descriptor, LocalDateTime now) {
+        tool.setServerId(server.getId());
+        tool.setName(descriptor.name());
+        tool.setExposedName(server.getKey() + "." + descriptor.name());
+        tool.setDisplayName(descriptor.displayName());
+        tool.setDescription(descriptor.description());
+        tool.setInputSchemaJson(descriptor.inputSchemaJson());
+        tool.setRiskLevel(server.getRiskLevel());
+        tool.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        tool.setSyncState(AiMcpConstants.SYNC_STATE_CURRENT);
+        tool.setLastSyncTime(now);
+    }
+
+    private Map<String, AiMcpToolDO> existingToolMap(Long serverId) {
+        Map<String, AiMcpToolDO> map = new LinkedHashMap<>();
+        toolMapper.selectByServerId(serverId).forEach(tool -> map.put(tool.getName(), tool));
+        return map;
+    }
+
+    private void markRemoved(AiMcpToolDO tool) {
+        tool.setSyncState(AiMcpConstants.SYNC_STATE_REMOVED);
+        tool.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        toolMapper.updateById(tool);
+    }
+
+    private void markSyncSuccess(AiMcpServerDO server) {
+        server.setLastSyncTime(LocalDateTime.now());
+        server.setLastSyncStatus(AiMcpConstants.SYNC_STATUS_SUCCESS);
+        server.setLastSyncError(null);
+        serverMapper.updateById(server);
+    }
+
+    private void markSyncFailed(AiMcpServerDO server, String errorMessage) {
+        server.setLastSyncTime(LocalDateTime.now());
+        server.setLastSyncStatus(AiMcpConstants.SYNC_STATUS_FAILED);
+        server.setLastSyncError(errorMessage);
+        serverMapper.updateById(server);
+    }
+
+    private AiMcpServerDO newServer(AdminAiMcpServerCreateReqVO req) {
+        AiMcpServerDO server = new AiMcpServerDO();
+        server.setKey(req.getKey());
+        server.setName(req.getName());
+        server.setTransport(req.getTransport());
+        server.setEndpoint(req.getEndpoint());
+        server.setConfigJson(req.getConfigJson());
+        server.setEncryptedCredentialJson(req.getEncryptedCredentialJson());
+        server.setRiskLevel(req.getRiskLevel());
+        server.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return server;
+    }
+
+    private void validateCreate(AdminAiMcpServerCreateReqVO req) {
+        validateCommon(req.getTransport(), req.getRiskLevel());
+        serverMapper.selectByKey(req.getKey()).ifPresent(server -> {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP Server 标识已存在");
+        });
+    }
+
+    private void validateCommon(String transport, String riskLevel) {
+        if (!ALLOWED_TRANSPORTS.contains(transport)) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP transport 不合法");
+        }
+        if (!allRiskLevels().contains(riskLevel)) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "风险等级不合法");
+        }
+    }
+
+    private void rejectUnsupportedTransport(AiMcpServerDO server) {
+        if (!AiMcpConstants.TRANSPORT_STDIO.equals(server.getTransport())) {
+            return;
+        }
+        throw exception(GlobalErrorCodeConstants.NOT_IMPLEMENTED, "当前版本不支持 stdio MCP 同步");
+    }
+
+    private AiMcpServerDO validateServerExists(Long id) {
+        AiMcpServerDO server = serverMapper.selectById(id);
+        if (server == null) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP Server 不存在");
+        }
+        return server;
+    }
+
+    private void validateStatus(Integer status) {
+        if (CommonStatusEnum.isEnable(status) || CommonStatusEnum.isDisable(status)) {
+            return;
+        }
+        throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP Server 状态不合法");
+    }
+
+    private Set<String> allRiskLevels() {
+        return Set.of(AiRiskLevelConstants.LOW, AiRiskLevelConstants.MEDIUM,
+                AiRiskLevelConstants.HIGH, AiRiskLevelConstants.CRITICAL);
+    }
+
+    private AdminAiMcpServerRespVO serverResp(AiMcpServerDO server) {
+        AdminAiMcpServerRespVO resp = new AdminAiMcpServerRespVO();
+        resp.setId(server.getId());
+        resp.setKey(server.getKey());
+        resp.setName(server.getName());
+        resp.setTransport(server.getTransport());
+        resp.setEndpoint(server.getEndpoint());
+        resp.setConfigJson(server.getConfigJson());
+        resp.setRiskLevel(server.getRiskLevel());
+        resp.setStatus(server.getStatus());
+        resp.setLastSyncTime(server.getLastSyncTime());
+        resp.setLastSyncStatus(server.getLastSyncStatus());
+        resp.setLastSyncError(server.getLastSyncError());
+        return resp;
+    }
+
+    private AdminAiMcpToolRespVO toolResp(AiMcpToolDO tool) {
+        AdminAiMcpToolRespVO resp = new AdminAiMcpToolRespVO();
+        resp.setId(tool.getId());
+        resp.setServerId(tool.getServerId());
+        resp.setName(tool.getName());
+        resp.setExposedName(tool.getExposedName());
+        resp.setDisplayName(tool.getDisplayName());
+        resp.setDescription(tool.getDescription());
+        resp.setInputSchemaJson(tool.getInputSchemaJson());
+        resp.setRiskLevel(tool.getRiskLevel());
+        resp.setStatus(tool.getStatus());
+        resp.setSyncState(tool.getSyncState());
+        resp.setLastSyncTime(tool.getLastSyncTime());
+        return resp;
+    }
+}

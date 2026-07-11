@@ -20,6 +20,9 @@ import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMap
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
+import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpToolDO;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpToolMapper;
 import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
 import com.ai.gateway.module.system.api.tag.TagApi;
 import com.ai.gateway.module.system.api.tag.constants.SystemTagConstants;
@@ -53,6 +56,8 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
     private final AiCapabilityMapper capabilityMapper;
     private final AiCapabilityResourceRelMapper resourceRelMapper;
     private final AiInstalledSkillMapper installedSkillMapper;
+    private final AiMcpServerMapper mcpServerMapper;
+    private final AiMcpToolMapper mcpToolMapper;
     private final TagApi tagApi;
 
     /** 创建能力。 */
@@ -122,6 +127,8 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
     public void bindCapabilityResource(AdminAiCapabilityResourceBindReqVO req) {
         validateCapabilityExists(req.getCapabilityId());
         validateResourceExists(req.getResourceType(), req.getResourceId());
+        rejectChildToolWhenServerBound(req);
+        clearChildToolRelationsWhenBindingServer(req);
         if (resourceRelMapper.selectOne(req.getCapabilityId(), req.getResourceType(), req.getResourceId()).isPresent()) {
             return;
         }
@@ -178,7 +185,32 @@ public class AiCapabilityServiceImpl extends ServiceImpl<AiCapabilityMapper, AiC
         if (AiCapabilityTypeConstants.SKILL.equals(resourceType) && installedSkillMapper.selectById(resourceId) != null) {
             return;
         }
+        if (AiCapabilityTypeConstants.MCP_SERVER.equals(resourceType) && mcpServerMapper.selectById(resourceId) != null) {
+            return;
+        }
+        if (AiCapabilityTypeConstants.MCP_TOOL.equals(resourceType) && mcpToolMapper.selectById(resourceId) != null) {
+            return;
+        }
         throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "能力资源不存在");
+    }
+
+    private void clearChildToolRelationsWhenBindingServer(AdminAiCapabilityResourceBindReqVO req) {
+        if (!AiCapabilityTypeConstants.MCP_SERVER.equals(req.getResourceType())) {
+            return;
+        }
+        mcpToolMapper.selectByServerId(req.getResourceId()).forEach(tool ->
+                resourceRelMapper.deleteByResource(req.getCapabilityId(), AiCapabilityTypeConstants.MCP_TOOL, tool.getId()));
+    }
+
+    private void rejectChildToolWhenServerBound(AdminAiCapabilityResourceBindReqVO req) {
+        if (!AiCapabilityTypeConstants.MCP_TOOL.equals(req.getResourceType())) {
+            return;
+        }
+        AiMcpToolDO tool = mcpToolMapper.selectById(req.getResourceId());
+        resourceRelMapper.selectOne(req.getCapabilityId(), AiCapabilityTypeConstants.MCP_SERVER, tool.getServerId())
+                .ifPresent(rel -> {
+                    throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "已授权整个 MCP Server，不能重复绑定子工具");
+                });
     }
 
     private void validateAllowedResourceType(String resourceType) {

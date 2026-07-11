@@ -1,6 +1,7 @@
 package com.ai.gateway.module.ai.mcp.service;
 
 import com.ai.gateway.framework.common.emums.CommonStatusEnum;
+import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityDO;
 import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
@@ -17,6 +18,8 @@ import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.GetCapabilityContext
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListProjectsResponse;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListScenariosResponse;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.RecommendCapabilitiesResponse;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
+import com.ai.gateway.module.ai.mcp.token.support.McpAccessContextHolder;
 import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
 import com.ai.gateway.module.ai.relation.dal.dataobject.AiProjectScenarioRelDO;
@@ -33,6 +36,7 @@ import com.ai.gateway.module.ai.task.dto.PrepareTaskCommand;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import com.ai.gateway.module.ai.task.service.TaskPreparationService;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -45,6 +49,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,6 +84,14 @@ class McpContextToolServiceImplTest {
     private McpContextToolServiceImpl service;
 
     /**
+     * MCP Token 上下文使用 ThreadLocal 传递，测试结束必须清理，避免用例之间串联权限状态。
+     */
+    @AfterEach
+    void tearDown() {
+        McpAccessContextHolder.clear();
+    }
+
+    /**
      * 项目列表只返回启用项目，避免客户端看到已停用配置入口。
      */
     @Test
@@ -92,6 +105,21 @@ class McpContextToolServiceImplTest {
         assertEquals("order-service", response.getProjects().get(0).getKey());
         assertEquals("订单服务", response.getProjects().get(0).getDisplayName());
         assertEquals("java-bug-fix", response.getProjects().get(0).getDefaultScenarioKey());
+    }
+
+    /**
+     * MCP Token 绑定项目后，项目列表只能返回该项目，避免客户端枚举其他项目元数据。
+     */
+    @Test
+    void listProjects_shouldReturnTokenBoundProjectOnly() {
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "order-service", null));
+        when(projectMapper.selectByKey("order-service")).thenReturn(Optional.of(
+                project(1L, "order-service", "订单服务", "java-bug-fix", CommonStatusEnum.ENABLE.getStatus())));
+
+        ListProjectsResponse response = service.listProjects(new ListProjectsRequest());
+
+        assertEquals(1, response.getProjects().size());
+        assertEquals("order-service", response.getProjects().get(0).getKey());
     }
 
     /**
@@ -109,6 +137,16 @@ class McpContextToolServiceImplTest {
 
         assertEquals("PROJECT_BOUND", response.getBindingMode());
         assertEquals("java-bug-fix", response.getScenarios().get(0).getKey());
+    }
+
+    /**
+     * 请求项目与 MCP Token 绑定项目不一致时必须拒绝，避免通过工具参数越权切换项目。
+     */
+    @Test
+    void listScenarios_shouldRejectProjectOutsideTokenContext() {
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "billing-service", null));
+
+        assertThrows(ServiceException.class, () -> service.listScenarios(listScenariosRequest()));
     }
 
     /**
@@ -150,6 +188,40 @@ class McpContextToolServiceImplTest {
         assertEquals("order-service", captor.getValue().getProjectKey());
         assertEquals("修复金额错误", captor.getValue().getTask());
         assertEquals("codex", captor.getValue().getClientType());
+        assertEquals("java-bug-fix", captor.getValue().getExplicitScenarioKey());
+    }
+
+    /**
+     * MCP Token 绑定场景后，任务上下文必须固定到该场景，调用方不能显式切换到其他场景。
+     */
+    @Test
+    void prepareTaskContext_shouldRejectScenarioOutsideTokenContext() {
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "order-service", "java-bug-fix"));
+        PrepareTaskContextRequest request = new PrepareTaskContextRequest();
+        request.setProjectKey("order-service");
+        request.setExplicitScenarioKey("java-code-review");
+
+        assertThrows(ServiceException.class, () -> service.prepareTaskContext(request));
+    }
+
+    /**
+     * MCP Token 未绑定场景时，任务上下文使用项目默认场景，避免空场景落入调用方可控分支。
+     */
+    @Test
+    void prepareTaskContext_shouldUseProjectDefaultScenarioWhenTokenHasNoScenario() {
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "order-service", null));
+        when(projectMapper.selectByKey("order-service")).thenReturn(Optional.of(
+                project(1L, "order-service", "订单服务", "java-bug-fix", CommonStatusEnum.ENABLE.getStatus())));
+        when(scenarioMapper.selectByKey("java-bug-fix")).thenReturn(Optional.of(
+                scenario(10L, "java-bug-fix", "Java Bug 修复", CommonStatusEnum.ENABLE.getStatus())));
+        when(taskPreparationService.prepare(any(PrepareTaskCommand.class))).thenReturn(new PreparedTaskContext());
+
+        PrepareTaskContextRequest request = new PrepareTaskContextRequest();
+        request.setProjectKey("order-service");
+        service.prepareTaskContext(request);
+
+        ArgumentCaptor<PrepareTaskCommand> captor = ArgumentCaptor.forClass(PrepareTaskCommand.class);
+        verify(taskPreparationService).prepare(captor.capture());
         assertEquals("java-bug-fix", captor.getValue().getExplicitScenarioKey());
     }
 
@@ -210,6 +282,25 @@ class McpContextToolServiceImplTest {
         assertEquals("danger-capability", response.getCapability().getKey());
         assertEquals(0, response.getSkills().size());
         assertNull(response.getWorkflow());
+    }
+
+    /**
+     * 能力上下文必须属于 MCP Token 解析出的场景，否则同名参数可绕过推荐列表直接读取未授权能力。
+     */
+    @Test
+    void getCapabilityContext_shouldRejectCapabilityOutsideTokenScenario() {
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "order-service", "java-bug-fix"));
+        when(projectMapper.selectByKey("order-service")).thenReturn(Optional.of(
+                project(1L, "order-service", "订单服务", "java-bug-fix", CommonStatusEnum.ENABLE.getStatus())));
+        when(scenarioMapper.selectByKey("java-bug-fix")).thenReturn(Optional.of(
+                scenario(10L, "java-bug-fix", "Java Bug 修复", CommonStatusEnum.ENABLE.getStatus())));
+        when(scenarioCapabilityRelMapper.selectByScenarioId(10L)).thenReturn(List.of(scenarioCapabilityRel(10L, 100L)));
+        when(capabilityMapper.selectByIds(List.of(100L))).thenReturn(List.of(
+                capability(100L, "safe-capability", AiRiskLevelConstants.LOW)));
+        when(capabilityMapper.selectByKey("other-capability")).thenReturn(Optional.of(
+                capability(101L, "other-capability", AiRiskLevelConstants.LOW)));
+
+        assertThrows(ServiceException.class, () -> service.getCapabilityContext(capabilityContextRequest("other-capability")));
     }
 
     private ListScenariosRequest listScenariosRequest() {

@@ -12,6 +12,10 @@ import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityMapper;
 import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
+import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpServerDO;
+import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpToolDO;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
+import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpToolMapper;
 import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
 import com.ai.gateway.module.ai.skill.source.dal.mapper.AiInstalledSkillMapper;
 import com.ai.gateway.module.system.api.tag.TagApi;
@@ -55,6 +59,18 @@ class AiCapabilityServiceImplTest {
      */
     @Mock
     private AiInstalledSkillMapper installedSkillMapper;
+
+    /**
+     * 外部 MCP Server Mapper。
+     */
+    @Mock
+    private AiMcpServerMapper mcpServerMapper;
+
+    /**
+     * 外部 MCP Tool Mapper。
+     */
+    @Mock
+    private AiMcpToolMapper mcpToolMapper;
 
     /**
      * 标签跨模块 API。
@@ -197,6 +213,23 @@ class AiCapabilityServiceImplTest {
         verify(resourceRelMapper).deleteByResource(50L, AiCapabilityTypeConstants.SKILL, 60L);
     }
 
+    /**
+     * 绑定整个 MCP Server 时应清理该 Server 下已有 Tool 绑定，避免授权语义重复。
+     */
+    @Test
+    void bindCapabilityResource_shouldClearChildToolRelationsWhenBindingMcpServer() {
+        AdminAiCapabilityResourceBindReqVO req = bindReq(50L, AiCapabilityTypeConstants.MCP_SERVER, 70L);
+        when(capabilityMapper.selectById(50L)).thenReturn(capability(50L, "java-debug"));
+        when(mcpServerMapper.selectById(70L)).thenReturn(mcpServer(70L));
+        when(mcpToolMapper.selectByServerId(70L)).thenReturn(List.of(mcpTool(71L, 70L)));
+        when(resourceRelMapper.selectOne(50L, AiCapabilityTypeConstants.MCP_SERVER, 70L)).thenReturn(Optional.empty());
+
+        capabilityService.bindCapabilityResource(req);
+
+        verify(resourceRelMapper).deleteByResource(50L, AiCapabilityTypeConstants.MCP_TOOL, 71L);
+        verify(resourceRelMapper).insert(any(AiCapabilityResourceRelDO.class));
+    }
+
     private AdminAiCapabilityCreateReqVO capabilityCreateReq(String key) {
         AdminAiCapabilityCreateReqVO req = new AdminAiCapabilityCreateReqVO();
         req.setKey(key);
@@ -249,5 +282,18 @@ class AiCapabilityServiceImplTest {
         AiInstalledSkillDO skill = new AiInstalledSkillDO();
         skill.setId(id);
         return skill;
+    }
+
+    private AiMcpServerDO mcpServer(Long id) {
+        AiMcpServerDO server = new AiMcpServerDO();
+        server.setId(id);
+        return server;
+    }
+
+    private AiMcpToolDO mcpTool(Long id, Long serverId) {
+        AiMcpToolDO tool = new AiMcpToolDO();
+        tool.setId(id);
+        tool.setServerId(serverId);
+        return tool;
     }
 }

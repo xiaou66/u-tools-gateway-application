@@ -1,0 +1,177 @@
+package com.ai.gateway.module.ai.mcp.token.service;
+
+import com.ai.gateway.framework.common.emums.CommonStatusEnum;
+import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
+import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTokenReqVO;
+import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
+import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
+import com.ai.gateway.module.ai.mcp.token.dal.dataobject.AiMcpAccessTokenDO;
+import com.ai.gateway.module.ai.mcp.token.dal.mapper.AiMcpAccessTokenMapper;
+import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
+import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
+import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
+import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+
+import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
+
+/**
+ * MCP Access Token 服务实现，负责用户级 Gateway MCP 令牌生命周期。
+ */
+@Service
+@RequiredArgsConstructor
+public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
+    /** Token 明文前缀，用于快速区分 Gateway MCP Token 与其他登录令牌。 */
+    private static final String TOKEN_PREFIX = "uai_mcp_";
+
+    /** Token 随机字节数，保证本地配置长期使用时仍有足够熵。 */
+    private static final int TOKEN_RANDOM_BYTES = 32;
+
+    private final AiMcpAccessTokenMapper tokenMapper;
+    private final AiProjectMapper projectMapper;
+    private final AiScenarioMapper scenarioMapper;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    /**
+     * 创建用户 Token，明文只通过响应返回一次，数据库只保存哈希。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AppCreatedMcpAccessTokenRespVO createToken(Long userId, AppCreateMcpAccessTokenReqVO req) {
+        validateProject(req.getProjectId());
+        validateScenario(req.getScenarioId());
+        String plainToken = generateToken();
+        AiMcpAccessTokenDO token = newToken(userId, req, plainToken);
+        tokenMapper.insert(token);
+        return createdResp(token, plainToken);
+    }
+
+    /**
+     * 查询用户 Token 元数据，不返回 Token 明文或哈希。
+     */
+    @Override
+    public List<AppMcpAccessTokenRespVO> listTokens(Long userId) {
+        return tokenMapper.selectByUserId(userId).stream()
+                .map(this::tokenResp)
+                .toList();
+    }
+
+    /**
+     * 禁用用户自己的 Token。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void disableToken(Long userId, Long tokenId) {
+        AiMcpAccessTokenDO token = validateOwnedToken(userId, tokenId);
+        token.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        tokenMapper.updateById(token);
+    }
+
+    /**
+     * 删除用户自己的 Token，物理删除不会影响审计表中的 tokenId 历史记录。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteToken(Long userId, Long tokenId) {
+        validateOwnedToken(userId, tokenId);
+        tokenMapper.deleteById(tokenId);
+    }
+
+    /**
+     * 认证 Gateway MCP 明文 Token。
+     */
+    @Override
+    public AiMcpAccessTokenDO authenticate(String plainToken) {
+        return tokenMapper.selectByTokenHash(hashToken(plainToken))
+                .filter(token -> CommonStatusEnum.isEnable(token.getStatus()))
+                .orElseThrow(() -> exception(GlobalErrorCodeConstants.UNAUTHORIZED, "MCP Token 无效或已禁用"));
+    }
+
+    private AiMcpAccessTokenDO newToken(Long userId, AppCreateMcpAccessTokenReqVO req, String plainToken) {
+        AiMcpAccessTokenDO token = new AiMcpAccessTokenDO();
+        token.setUserId(userId);
+        token.setName(req.getName());
+        token.setProjectId(req.getProjectId());
+        token.setScenarioId(req.getScenarioId());
+        token.setTokenHash(hashToken(plainToken));
+        token.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return token;
+    }
+
+    private void validateProject(Long projectId) {
+        AiProjectDO project = projectMapper.selectById(projectId);
+        if (project == null || !CommonStatusEnum.isEnable(project.getStatus())) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目不存在或已禁用");
+        }
+    }
+
+    private void validateScenario(Long scenarioId) {
+        if (scenarioId == null) {
+            return;
+        }
+        AiScenarioDO scenario = scenarioMapper.selectById(scenarioId);
+        if (scenario != null && CommonStatusEnum.isEnable(scenario.getStatus())) {
+            return;
+        }
+        throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景不存在或已禁用");
+    }
+
+    private AiMcpAccessTokenDO validateOwnedToken(Long userId, Long tokenId) {
+        AiMcpAccessTokenDO token = tokenMapper.selectById(tokenId);
+        if (token != null && Objects.equals(token.getUserId(), userId)) {
+            return token;
+        }
+        throw exception(GlobalErrorCodeConstants.NOT_FOUND, "MCP Token 不存在");
+    }
+
+    private String generateToken() {
+        byte[] randomBytes = new byte[TOKEN_RANDOM_BYTES];
+        secureRandom.nextBytes(randomBytes);
+        return TOKEN_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+    }
+
+    private String hashToken(String plainToken) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(plainToken.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 不可用", ex);
+        }
+    }
+
+    private AppCreatedMcpAccessTokenRespVO createdResp(AiMcpAccessTokenDO token, String plainToken) {
+        AppCreatedMcpAccessTokenRespVO resp = new AppCreatedMcpAccessTokenRespVO();
+        resp.setId(token.getId());
+        resp.setName(token.getName());
+        resp.setPlainToken(plainToken);
+        resp.setProjectId(token.getProjectId());
+        resp.setScenarioId(token.getScenarioId());
+        resp.setStatus(token.getStatus());
+        resp.setCreateTime(token.getCreateTime());
+        return resp;
+    }
+
+    private AppMcpAccessTokenRespVO tokenResp(AiMcpAccessTokenDO token) {
+        AppMcpAccessTokenRespVO resp = new AppMcpAccessTokenRespVO();
+        resp.setId(token.getId());
+        resp.setName(token.getName());
+        resp.setProjectId(token.getProjectId());
+        resp.setScenarioId(token.getScenarioId());
+        resp.setStatus(token.getStatus());
+        resp.setCreateTime(token.getCreateTime());
+        resp.setLastUsedTime(token.getLastUsedTime());
+        resp.setLastUsedIp(token.getLastUsedIp());
+        return resp;
+    }
+}

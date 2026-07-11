@@ -1,6 +1,5 @@
 package com.ai.gateway.module.ai.mcp;
 
-import cn.dev33.satoken.stp.StpUtil;
 import com.ai.gateway.module.ai.audit.service.AiMcpAuditService;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.GetCapabilityContextRequest;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.ListProjectsRequest;
@@ -12,6 +11,7 @@ import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListProjectsResponse
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListScenariosResponse;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.RecommendCapabilitiesResponse;
 import com.ai.gateway.module.ai.mcp.service.McpContextToolService;
+import com.ai.gateway.module.ai.mcp.token.support.McpAccessContextHolder;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.tool.annotation.Tool;
@@ -107,15 +107,15 @@ public class McpContextTools {
     }
 
     /**
-     * 获取当前登录用户。
+     * 获取当前 MCP Token 所属用户。
      *
-     * <p>生产运行时必须通过 Sa-Token 校验登录；测试可覆写该方法，避免单元测试依赖全局登录态。</p>
+     * <p>MCP 入口不复用后台登录 token，因此这里必须读取网关 MCP 鉴权阶段写入的上下文。
+     * 测试仍可覆写该方法，避免单元测试依赖 ThreadLocal 状态。</p>
      *
      * @return 当前用户 ID
      */
     protected Long currentUserId() {
-        StpUtil.checkLogin();
-        return StpUtil.getLoginIdAsLong();
+        return McpAccessContextHolder.getRequired().userId();
     }
 
     private AiMcpAuditService.RecordCommand auditFor(ListProjectsRequest request) {
