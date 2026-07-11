@@ -115,4 +115,21 @@ Gateway 保留 5 个上下文工具，并按 Token 的 Project、Scenario、Capa
 - `https://mcp.context7.com/mcp`
 - `https://mcp.deepwiki.com/mcp`
 
-完整本地验收需要 PostgreSQL 与 Redis 可用，再通过 Token 页面分别复制 Claude Code/Codex 的 HTTP、SSE 配置执行 `tools/list` 与一个外部 `tools/call`。
+显式验证 Context7 与 DeepWiki 的 `tools/list` 和只读 `tools/call`：
+
+```bash
+./mvnw -pl ai-gateway-modules/ai-gateway-ai/ai-gateway-ai-service -am \
+  -Dtest=ExternalMcpSmokeTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -DexternalMcpSmoke=true test
+```
+
+真实 Gateway 冒烟需要 PostgreSQL、Redis、Context7/DeepWiki Server 快照，以及 Token 所属场景到对应 Capability/Server 的权限关系。Token 仅通过环境变量传入：
+
+```bash
+GATEWAY_MCP_TOKEN='uai_mcp_xxx' ./mvnw \
+  -pl ai-gateway-modules/ai-gateway-ai/ai-gateway-ai-service -am \
+  -Dtest=GatewayExternalMcpSmokeTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -DgatewayMcpSmoke=true test
+```
+
+该测试分别通过 `/mcp` 与 `/sse` 执行 `tools/list`，并调用 Context7 与 DeepWiki 的只读工具。完整客户端验收再通过 Token 页面复制 Claude Code/Codex 配置；Codex 0.133.0 的 URL 配置只支持 Streamable HTTP，不支持 SSE URL。
