@@ -9,6 +9,7 @@ import com.ai.gateway.module.ai.mcp.common.AiMcpConstants;
 import com.ai.gateway.module.ai.mcp.proxy.config.ExternalMcpCredentialParser;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpClient;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpToolDescriptor;
+import com.ai.gateway.module.ai.mcp.proxy.transport.ExternalMcpSessionManager;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerUpdateReqVO;
@@ -48,6 +49,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
     private final AiMcpToolMapper toolMapper;
     private final ExternalMcpClient externalMcpClient;
     private final ExternalMcpCredentialParser credentialParser;
+    private final ExternalMcpSessionManager sessionManager;
 
     /** 创建外部 MCP Server。 */
     @Override
@@ -71,6 +73,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         server.setEncryptedCredentialJson(resolveCredential(existing, req));
         server.setConfigVersion(nextConfigVersion(existing));
         serverMapper.updateById(server);
+        sessionManager.invalidate(req.getId());
     }
 
     /** 更新外部 MCP Server 状态。 */
@@ -82,6 +85,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         server.setId(req.getId());
         server.setStatus(req.getStatus());
         serverMapper.updateById(server);
+        sessionManager.invalidate(req.getId());
     }
 
     /** 分页查询 Server。 */
