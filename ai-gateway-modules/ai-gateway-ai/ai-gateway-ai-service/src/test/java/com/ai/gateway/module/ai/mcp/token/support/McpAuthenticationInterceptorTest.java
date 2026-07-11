@@ -84,6 +84,26 @@ class McpAuthenticationInterceptorTest {
     }
 
     /**
+     * SSE 消息提交使用 sessionId 查询参数，也必须绑定 Token 防止会话身份切换。
+     */
+    @Test
+    void interceptor_shouldBindSseSessionFromQueryParameter() {
+        McpSessionAccessRegistry registry = new McpSessionAccessRegistry();
+        McpAuthenticationInterceptor interceptor = new McpAuthenticationInterceptor(
+                new McpBearerTokenResolver(), tokenService, registry);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/message");
+        request.addHeader("Authorization", "Bearer uai_mcp_abc");
+        request.setParameter("sessionId", "sse-session");
+        McpAccessContext context = new McpAccessContext(10L, 7L, "order-service", "default");
+        when(tokenService.authenticateAndResolve("uai_mcp_abc", "127.0.0.1")).thenReturn(context);
+        request.setRemoteAddr("127.0.0.1");
+
+        interceptor.preHandle(request, new MockHttpServletResponse(), new Object());
+
+        assertEquals(10L, registry.requireTokenId("sse-session"));
+    }
+
+    /**
      * 缺少 Bearer Token 时请求必须在进入 MCP Handler 前被拒绝。
      */
     @Test

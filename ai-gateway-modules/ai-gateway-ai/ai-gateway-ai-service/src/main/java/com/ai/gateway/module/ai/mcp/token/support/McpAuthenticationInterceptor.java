@@ -47,6 +47,9 @@ public class McpAuthenticationInterceptor implements HandlerInterceptor {
 
     private void bindSession(HttpServletRequest request, Long tokenId) {
         String sessionId = request.getHeader(SESSION_HEADER);
+        if (!StringUtils.hasText(sessionId)) {
+            sessionId = request.getParameter("sessionId");
+        }
         if (StringUtils.hasText(sessionId)) {
             sessionRegistry.bind(sessionId, tokenId);
         }
