@@ -36,4 +36,14 @@ public interface AiMcpConstants {
 
     /** 由 Gateway 代理调用的外部 MCP 工具。 */
     String TOOL_SOURCE_EXTERNAL_MCP = "EXTERNAL_MCP";
+
+    /**
+     * 判断 Transport 是否属于当前版本可执行的远程 MCP 协议。
+     *
+     * @param transport 持久化 Transport 值
+     * @return Streamable HTTP 或 SSE 返回 true
+     */
+    static boolean isRemoteTransport(String transport) {
+        return TRANSPORT_STREAMABLE_HTTP.equals(transport) || TRANSPORT_SSE.equals(transport);
+    }
 }

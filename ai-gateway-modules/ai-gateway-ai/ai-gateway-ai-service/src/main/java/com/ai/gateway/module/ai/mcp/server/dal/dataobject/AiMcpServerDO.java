@@ -41,6 +41,9 @@ public class AiMcpServerDO extends BaseDO {
     /** Server 默认风险等级，工具同步时可继承该风险。 */
     private String riskLevel;
 
+    /** 连接配置版本，变化后用于废弃仍持有旧 Endpoint 或凭证的远程会话。 */
+    private Long configVersion;
+
     /** 启用状态，禁用后其下工具不进入运行态暴露。 */
     private Integer status;
 
