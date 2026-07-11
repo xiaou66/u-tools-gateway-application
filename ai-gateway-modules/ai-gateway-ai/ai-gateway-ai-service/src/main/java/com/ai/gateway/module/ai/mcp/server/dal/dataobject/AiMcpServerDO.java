@@ -35,7 +35,7 @@ public class AiMcpServerDO extends BaseDO {
     /** 非敏感连接配置 JSON，例如超时、协议兼容选项。 */
     private String configJson;
 
-    /** 服务级凭证密文 JSON，不允许写入普通配置或审计。 */
+    /** 服务级凭证 JSON，v0.1 原样保存，但不允许通过查询、日志或审计回显。 */
     private String encryptedCredentialJson;
 
     /** Server 默认风险等级，工具同步时可继承该风险。 */

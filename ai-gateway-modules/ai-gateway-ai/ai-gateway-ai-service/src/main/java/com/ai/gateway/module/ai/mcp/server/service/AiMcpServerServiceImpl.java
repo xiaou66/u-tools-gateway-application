@@ -6,6 +6,7 @@ import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
 import com.ai.gateway.module.ai.mcp.common.AiMcpConstants;
+import com.ai.gateway.module.ai.mcp.proxy.config.ExternalMcpCredentialParser;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpClient;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpToolDescriptor;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
@@ -20,6 +21,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -45,6 +47,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
     private final AiMcpServerMapper serverMapper;
     private final AiMcpToolMapper toolMapper;
     private final ExternalMcpClient externalMcpClient;
+    private final ExternalMcpCredentialParser credentialParser;
 
     /** 创建外部 MCP Server。 */
     @Override
@@ -61,10 +64,12 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
     @Transactional(rollbackFor = Exception.class)
     public void updateServer(AdminAiMcpServerUpdateReqVO req) {
         AiMcpServerDO existing = validateServerExists(req.getId());
-        validateCommon(req.getTransport(), req.getRiskLevel());
+        validateCommon(req.getTransport(), req.getRiskLevel(), req.getEncryptedCredentialJson());
         AiMcpServerDO server = newServer(req);
         server.setId(req.getId());
         server.setKey(existing.getKey());
+        server.setEncryptedCredentialJson(resolveCredential(existing, req));
+        server.setConfigVersion(nextConfigVersion(existing));
         serverMapper.updateById(server);
     }
 
@@ -184,24 +189,26 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         server.setConfigJson(req.getConfigJson());
         server.setEncryptedCredentialJson(req.getEncryptedCredentialJson());
         server.setRiskLevel(req.getRiskLevel());
+        server.setConfigVersion(1L);
         server.setStatus(CommonStatusEnum.ENABLE.getStatus());
         return server;
     }
 
     private void validateCreate(AdminAiMcpServerCreateReqVO req) {
-        validateCommon(req.getTransport(), req.getRiskLevel());
+        validateCommon(req.getTransport(), req.getRiskLevel(), req.getEncryptedCredentialJson());
         serverMapper.selectByKey(req.getKey()).ifPresent(server -> {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP Server 标识已存在");
         });
     }
 
-    private void validateCommon(String transport, String riskLevel) {
+    private void validateCommon(String transport, String riskLevel, String credentialJson) {
         if (!ALLOWED_TRANSPORTS.contains(transport)) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "MCP transport 不合法");
         }
         if (!allRiskLevels().contains(riskLevel)) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "风险等级不合法");
         }
+        credentialParser.parseHeaders(credentialJson);
     }
 
     private void rejectUnsupportedTransport(AiMcpServerDO server) {
@@ -239,12 +246,26 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         resp.setTransport(server.getTransport());
         resp.setEndpoint(server.getEndpoint());
         resp.setConfigJson(server.getConfigJson());
+        resp.setCredentialConfigured(StringUtils.hasText(server.getEncryptedCredentialJson()));
         resp.setRiskLevel(server.getRiskLevel());
         resp.setStatus(server.getStatus());
         resp.setLastSyncTime(server.getLastSyncTime());
         resp.setLastSyncStatus(server.getLastSyncStatus());
         resp.setLastSyncError(server.getLastSyncError());
         return resp;
+    }
+
+    private String resolveCredential(AiMcpServerDO existing, AdminAiMcpServerUpdateReqVO req) {
+        if (Boolean.TRUE.equals(req.getClearCredential())) {
+            return null;
+        }
+        return StringUtils.hasText(req.getEncryptedCredentialJson())
+                ? req.getEncryptedCredentialJson()
+                : existing.getEncryptedCredentialJson();
+    }
+
+    private Long nextConfigVersion(AiMcpServerDO existing) {
+        return existing.getConfigVersion() == null ? 2L : existing.getConfigVersion() + 1;
     }
 
     private AdminAiMcpToolRespVO toolResp(AiMcpToolDO tool) {

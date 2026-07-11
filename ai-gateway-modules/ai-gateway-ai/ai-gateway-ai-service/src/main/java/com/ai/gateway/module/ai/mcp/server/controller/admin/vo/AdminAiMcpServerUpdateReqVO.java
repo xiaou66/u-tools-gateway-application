@@ -13,4 +13,7 @@ public class AdminAiMcpServerUpdateReqVO extends AdminAiMcpServerCreateReqVO {
     /** Server 主键。 */
     @NotNull
     private Long id;
+
+    /** 显式清除已保存凭证；false 且凭证为空时保留原值。 */
+    private Boolean clearCredential;
 }

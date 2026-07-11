@@ -26,7 +26,7 @@ public class AdminAiMcpServerCreateReqVO {
     /** 非敏感连接配置 JSON。 */
     private String configJson;
 
-    /** 服务级凭证密文 JSON。 */
+    /** 服务级凭证 JSON，v0.1 原样保存且只允许固定 headers 结构。 */
     private String encryptedCredentialJson;
 
     /** Server 风险等级。 */

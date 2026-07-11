@@ -21,6 +21,8 @@ public class AdminAiMcpServerRespVO {
     private String endpoint;
     /** 非敏感连接配置 JSON。 */
     private String configJson;
+    /** 是否已配置凭证；查询接口不回显凭证原文。 */
+    private Boolean credentialConfigured;
     /** Server 风险等级。 */
     private String riskLevel;
     /** 启用状态。 */
