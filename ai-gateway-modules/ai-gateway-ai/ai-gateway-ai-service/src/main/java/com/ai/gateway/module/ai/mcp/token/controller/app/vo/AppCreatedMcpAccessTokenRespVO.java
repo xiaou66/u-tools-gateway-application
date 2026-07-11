@@ -27,6 +27,9 @@ public class AppCreatedMcpAccessTokenRespVO {
     /** Token 启用状态。 */
     private Integer status;
 
+    /** Token 可选过期时间；为空表示长期有效。 */
+    private LocalDateTime expiresAt;
+
     /** Token 创建时间。 */
     private LocalDateTime createTime;
 }

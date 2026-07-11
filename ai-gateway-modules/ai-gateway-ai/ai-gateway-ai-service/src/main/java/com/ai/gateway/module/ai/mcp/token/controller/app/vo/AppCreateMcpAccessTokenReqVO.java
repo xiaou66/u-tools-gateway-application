@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 /**
  * 创建用户 MCP Token 请求，Token 必须绑定项目以限制工具可见范围。
  */
@@ -19,4 +21,7 @@ public class AppCreateMcpAccessTokenReqVO {
 
     /** Token 可选绑定场景 ID；为空时使用项目默认场景。 */
     private Long scenarioId;
+
+    /** Token 可选过期时间；为空表示长期有效。 */
+    private LocalDateTime expiresAt;
 }

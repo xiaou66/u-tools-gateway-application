@@ -7,8 +7,10 @@ import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessT
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.dal.dataobject.AiMcpAccessTokenDO;
 import com.ai.gateway.module.ai.mcp.token.dal.mapper.AiMcpAccessTokenMapper;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 import com.ai.gateway.module.ai.project.dal.dataobject.AiProjectDO;
 import com.ai.gateway.module.ai.project.dal.mapper.AiProjectMapper;
+import com.ai.gateway.module.ai.relation.dal.mapper.AiProjectScenarioRelMapper;
 import com.ai.gateway.module.ai.scenario.dal.dataobject.AiScenarioDO;
 import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -41,6 +44,7 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
     private final AiMcpAccessTokenMapper tokenMapper;
     private final AiProjectMapper projectMapper;
     private final AiScenarioMapper scenarioMapper;
+    private final AiProjectScenarioRelMapper projectScenarioRelMapper;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -49,8 +53,8 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AppCreatedMcpAccessTokenRespVO createToken(Long userId, AppCreateMcpAccessTokenReqVO req) {
-        validateProject(req.getProjectId());
-        validateScenario(req.getScenarioId());
+        AiProjectDO project = validateProject(req.getProjectId());
+        validateScenarioBinding(project.getId(), req.getScenarioId());
         String plainToken = generateToken();
         AiMcpAccessTokenDO token = newToken(userId, req, plainToken);
         tokenMapper.insert(token);
@@ -93,9 +97,27 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
      */
     @Override
     public AiMcpAccessTokenDO authenticate(String plainToken) {
-        return tokenMapper.selectByTokenHash(hashToken(plainToken))
-                .filter(token -> CommonStatusEnum.isEnable(token.getStatus()))
+        AiMcpAccessTokenDO token = tokenMapper.selectByTokenHash(hashToken(plainToken))
+                .filter(item -> CommonStatusEnum.isEnable(item.getStatus()))
                 .orElseThrow(() -> exception(GlobalErrorCodeConstants.UNAUTHORIZED, "MCP Token 无效或已禁用"));
+        if (isExpired(token)) {
+            throw exception(GlobalErrorCodeConstants.UNAUTHORIZED, "MCP Token 已过期");
+        }
+        return token;
+    }
+
+    /**
+     * 每次请求重新解析项目和场景，避免长连接继续使用过期权限快照。
+     */
+    @Override
+    public McpAccessContext authenticateAndResolve(String plainToken, String remoteIp) {
+        AiMcpAccessTokenDO token = authenticate(plainToken);
+        AiProjectDO project = validateProject(token.getProjectId());
+        AiScenarioDO scenario = resolveScenario(project, token.getScenarioId());
+        token.setLastUsedTime(LocalDateTime.now());
+        token.setLastUsedIp(remoteIp);
+        tokenMapper.updateById(token);
+        return new McpAccessContext(token.getId(), token.getUserId(), project.getKey(), scenario.getKey());
     }
 
     private AiMcpAccessTokenDO newToken(Long userId, AppCreateMcpAccessTokenReqVO req, String plainToken) {
@@ -104,27 +126,48 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
         token.setName(req.getName());
         token.setProjectId(req.getProjectId());
         token.setScenarioId(req.getScenarioId());
+        token.setExpiresAt(req.getExpiresAt());
         token.setTokenHash(hashToken(plainToken));
         token.setStatus(CommonStatusEnum.ENABLE.getStatus());
         return token;
     }
 
-    private void validateProject(Long projectId) {
+    private AiProjectDO validateProject(Long projectId) {
         AiProjectDO project = projectMapper.selectById(projectId);
         if (project == null || !CommonStatusEnum.isEnable(project.getStatus())) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目不存在或已禁用");
         }
+        return project;
     }
 
-    private void validateScenario(Long scenarioId) {
+    private void validateScenarioBinding(Long projectId, Long scenarioId) {
         if (scenarioId == null) {
             return;
         }
         AiScenarioDO scenario = scenarioMapper.selectById(scenarioId);
-        if (scenario != null && CommonStatusEnum.isEnable(scenario.getStatus())) {
-            return;
+        if (scenario == null || !CommonStatusEnum.isEnable(scenario.getStatus())) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景不存在或已禁用");
         }
-        throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景不存在或已禁用");
+        projectScenarioRelMapper.selectByUnique(projectId, scenarioId)
+                .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "场景未绑定当前项目"));
+    }
+
+    private AiScenarioDO resolveScenario(AiProjectDO project, Long scenarioId) {
+        if (scenarioId != null) {
+            validateScenarioBinding(project.getId(), scenarioId);
+            return scenarioMapper.selectById(scenarioId);
+        }
+        String scenarioKey = project.getDefaultScenarioKey();
+        AiScenarioDO scenario = scenarioMapper.selectByKey(scenarioKey)
+                .filter(item -> CommonStatusEnum.isEnable(item.getStatus()))
+                .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目默认场景不存在或已禁用"));
+        projectScenarioRelMapper.selectByUnique(project.getId(), scenario.getId())
+                .orElseThrow(() -> exception(GlobalErrorCodeConstants.BAD_REQUEST, "项目默认场景未绑定当前项目"));
+        return scenario;
+    }
+
+    private boolean isExpired(AiMcpAccessTokenDO token) {
+        return token.getExpiresAt() != null && !token.getExpiresAt().isAfter(LocalDateTime.now());
     }
 
     private AiMcpAccessTokenDO validateOwnedToken(Long userId, Long tokenId) {
@@ -158,6 +201,7 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
         resp.setProjectId(token.getProjectId());
         resp.setScenarioId(token.getScenarioId());
         resp.setStatus(token.getStatus());
+        resp.setExpiresAt(token.getExpiresAt());
         resp.setCreateTime(token.getCreateTime());
         return resp;
     }
@@ -169,6 +213,7 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
         resp.setProjectId(token.getProjectId());
         resp.setScenarioId(token.getScenarioId());
         resp.setStatus(token.getStatus());
+        resp.setExpiresAt(token.getExpiresAt());
         resp.setCreateTime(token.getCreateTime());
         resp.setLastUsedTime(token.getLastUsedTime());
         resp.setLastUsedIp(token.getLastUsedIp());

@@ -4,6 +4,7 @@ import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTo
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.dal.dataobject.AiMcpAccessTokenDO;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 
 import java.util.List;
 
@@ -51,4 +52,13 @@ public interface AiMcpAccessTokenService {
      * @return Token 元数据
      */
     AiMcpAccessTokenDO authenticate(String plainToken);
+
+    /**
+     * 认证 Token 并解析当前项目、场景授权上下文。
+     *
+     * @param plainToken 明文 MCP Token
+     * @param remoteIp 请求来源 IP 摘要
+     * @return 每次请求使用的最新授权上下文
+     */
+    McpAccessContext authenticateAndResolve(String plainToken, String remoteIp);
 }
