@@ -62,59 +62,57 @@ AI_GATEWAY_REDIS_DATABASE=0
 
 生产环境继续使用 `application-prod.properties`，其中数据库地址、账号、密码没有默认值。缺少必填环境变量时应用应启动失败，这是为了避免误连本地库、测试库或过期生产库。
 
-## MCP 只读上下文服务
+## MCP 聚合网关
 
-应用默认启用 Spring AI WebMVC MCP Server：
+Gateway 同时开放两种入站协议，无需通过单值配置切换：
 
-```properties
-spring.ai.mcp.server.enabled=true
-spring.ai.mcp.server.name=ai-gateway
-spring.ai.mcp.server.version=0.1.0
-spring.ai.mcp.server.protocol=STREAMABLE
-```
+| Transport | Endpoint | 鉴权 |
+| --- | --- | --- |
+| Streamable HTTP | `/mcp` | `Authorization: Bearer uai_mcp_xxx` |
+| SSE | `/sse`，消息提交 `/mcp/message` | `Authorization: Bearer uai_mcp_xxx` |
 
-本地联调时，如需使用 `test1` 测试 token，需要显式设置：
+MCP 入口不接受后台 Sa-Token、`token: test1` 或自定义 Token Header。先在管理页面创建绑定 Project 的 MCP Access Token；Scenario 可选，留空时动态跟随 Project 当前默认场景。
 
-```bash
-export AI_GATEWAY_DEV_TEST_TOKEN_ENABLED=true
-```
-
-Streamable HTTP 配置样例：
+Claude Code 配置样例：
 
 ```json
 {
   "mcpServers": {
-    "ai-gateway": {
+    "u-ai-gateway": {
       "type": "http",
       "url": "http://localhost:8080/mcp",
       "headers": {
-        "token": "test1"
+        "Authorization": "Bearer uai_mcp_xxx"
       }
     }
   }
 }
 ```
 
-如客户端暂不兼容 Streamable HTTP，可切换到 SSE：
+SSE 只需把 `type` 改为 `sse`、URL 改为 `http://localhost:8080/sse`。Codex 配置样例：
+
+```toml
+[mcp_servers.u-ai-gateway]
+url = "http://localhost:8080/mcp"
+http_headers = { Authorization = "Bearer uai_mcp_xxx" }
+```
+
+Gateway 保留 5 个上下文工具，并按 Token 的 Project、Scenario、Capability 绑定动态追加 `<serverKey>.<toolName>` 外部工具。风险等级只用于展示和审计，不限制工具可见性或调用。
+
+外部 MCP Server 支持 `STREAMABLE_HTTP` 与 `SSE`。凭证格式固定为 `{"headers":{"Header-Name":"value"}}`，v0.1 原样保存但不通过查询接口回显。Server 可物理删除；删除前可查询 Tool、关系和受影响 Capability 数量，历史审计保留。
+
+## MCP 验证
+
+自动化回归：
 
 ```bash
-export AI_GATEWAY_MCP_SERVER_PROTOCOL=SSE
+./mvnw test
+./mvnw -pl ai-gateway-application -am package -DskipTests
 ```
 
-SSE 配置样例：
+公网 MCP 冒烟是显式操作，不进入默认 CI。2026-07-11 已验证以下 Streamable HTTP Endpoint 的 `initialize`：
 
-```json
-{
-  "mcpServers": {
-    "ai-gateway": {
-      "type": "sse",
-      "url": "http://localhost:8080/sse",
-      "headers": {
-        "token": "test1"
-      }
-    }
-  }
-}
-```
+- `https://mcp.context7.com/mcp`
+- `https://mcp.deepwiki.com/mcp`
 
-当前只暴露只读工具：`list_projects`、`list_scenarios`、`prepare_task_context`、`recommend_capabilities`、`get_capability_context`。`invoke_capability` 和 HTTP Proxy Tool 不在当前版本范围内。
+完整本地验收需要 PostgreSQL 与 Redis 可用，再通过 Token 页面分别复制 Claude Code/Codex 的 HTTP、SSE 配置执行 `tools/list` 与一个外部 `tools/call`。
