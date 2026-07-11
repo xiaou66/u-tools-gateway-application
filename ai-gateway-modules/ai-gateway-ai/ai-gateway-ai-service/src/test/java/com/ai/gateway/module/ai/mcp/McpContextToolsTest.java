@@ -5,7 +5,10 @@ import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.ListProjectsRequest;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.PrepareTaskContextRequest;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListProjectsResponse;
 import com.ai.gateway.module.ai.mcp.service.McpContextToolService;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
+import com.ai.gateway.module.ai.mcp.token.support.McpAccessContextHolder;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -90,6 +93,33 @@ class McpContextToolsTest {
 
         assertEquals(expected, response);
         verify(contextToolService).prepareTaskContext(request);
+    }
+
+    /**
+     * 内置工具必须把当前 MCP Token 和工具来源写入审计，保证令牌维度可追溯。
+     */
+    @Test
+    void listProjects_shouldRecordTokenAndBuiltinSource() {
+        ListProjectsRequest request = new ListProjectsRequest();
+        request.setClientType("codex");
+        McpAccessContextHolder.set(new McpAccessContext(10L, 1L, "order-service", "default"));
+        when(contextToolService.listProjects(request)).thenReturn(new ListProjectsResponse());
+
+        tools().listProjects(request);
+
+        ArgumentCaptor<AiMcpAuditService.RecordCommand> captor =
+                ArgumentCaptor.forClass(AiMcpAuditService.RecordCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(10L, captor.getValue().getTokenId());
+        assertEquals("BUILTIN", captor.getValue().getToolSource());
+    }
+
+    /**
+     * 每个用例后清理线程上下文，避免 Token 身份泄漏到后续服务测试。
+     */
+    @AfterEach
+    void tearDown() {
+        McpAccessContextHolder.clear();
     }
 
     private McpContextTools tools() {

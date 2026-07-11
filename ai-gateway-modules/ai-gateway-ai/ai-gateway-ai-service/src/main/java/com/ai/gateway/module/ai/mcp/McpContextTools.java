@@ -1,6 +1,7 @@
 package com.ai.gateway.module.ai.mcp;
 
 import com.ai.gateway.module.ai.audit.service.AiMcpAuditService;
+import com.ai.gateway.module.ai.mcp.common.AiMcpConstants;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.GetCapabilityContextRequest;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.ListProjectsRequest;
 import com.ai.gateway.module.ai.mcp.dto.McpContextRequests.ListScenariosRequest;
@@ -11,6 +12,7 @@ import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListProjectsResponse
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.ListScenariosResponse;
 import com.ai.gateway.module.ai.mcp.dto.McpContextResponses.RecommendCapabilitiesResponse;
 import com.ai.gateway.module.ai.mcp.service.McpContextToolService;
+import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 import com.ai.gateway.module.ai.mcp.token.support.McpAccessContextHolder;
 import com.ai.gateway.module.ai.task.dto.PreparedTaskContext;
 import lombok.RequiredArgsConstructor;
@@ -93,6 +95,11 @@ public class McpContextTools {
         Long userId = currentUserId();
         command.setToolName(toolName);
         command.setUserId(userId);
+        command.setToolSource(AiMcpConstants.TOOL_SOURCE_BUILTIN);
+        McpAccessContext accessContext = McpAccessContextHolder.get();
+        if (accessContext != null) {
+            command.setTokenId(accessContext.tokenId());
+        }
         try {
             T response = supplier.get();
             command.setResultStatus(AiMcpAuditService.STATUS_SUCCESS);
