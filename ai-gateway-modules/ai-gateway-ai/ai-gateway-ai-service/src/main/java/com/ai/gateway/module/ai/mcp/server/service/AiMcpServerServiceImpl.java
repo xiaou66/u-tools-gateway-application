@@ -20,6 +20,7 @@ import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
 import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpToolMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.Objects;
 
 import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
 
@@ -50,20 +52,21 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
     private final ExternalMcpClient externalMcpClient;
     private final ExternalMcpCredentialParser credentialParser;
     private final ExternalMcpSessionManager sessionManager;
+    private final AiMcpSyncStatusService syncStatusService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** 创建外部 MCP Server。 */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Long createServer(AdminAiMcpServerCreateReqVO req) {
         validateCreate(req);
         AiMcpServerDO server = newServer(req);
         serverMapper.insert(server);
+        syncToolsQuietly(server.getId(), server.getTransport());
         return server.getId();
     }
 
     /** 更新外部 MCP Server，保留 key 稳定性。 */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void updateServer(AdminAiMcpServerUpdateReqVO req) {
         AiMcpServerDO existing = validateServerExists(req.getId());
         validateCommon(req.getTransport(), req.getRiskLevel(), req.getEncryptedCredentialJson());
@@ -74,6 +77,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         server.setConfigVersion(nextConfigVersion(existing));
         serverMapper.updateById(server);
         sessionManager.invalidate(req.getId());
+        syncToolsQuietly(req.getId(), server.getTransport());
     }
 
     /** 更新外部 MCP Server 状态。 */
@@ -86,6 +90,10 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         server.setStatus(req.getStatus());
         serverMapper.updateById(server);
         sessionManager.invalidate(req.getId());
+        if (CommonStatusEnum.isEnable(req.getStatus())) {
+            AiMcpServerDO current = validateServerExists(req.getId());
+            syncToolsQuietly(req.getId(), current.getTransport());
+        }
     }
 
     /** 分页查询 Server。 */
@@ -111,7 +119,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
             syncToolSnapshots(server, externalMcpClient.listTools(server));
             markSyncSuccess(server);
         } catch (RuntimeException ex) {
-            markSyncFailed(server, ex.getMessage());
+            syncStatusService.markFailed(server.getId(), ex.getMessage());
             throw ex;
         }
     }
@@ -125,12 +133,16 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
 
     private void syncToolSnapshots(AiMcpServerDO server, List<ExternalMcpToolDescriptor> descriptors) {
         Map<String, AiMcpToolDO> existing = existingToolMap(server.getId());
+        boolean changed = hasSnapshotChanged(server, existing, descriptors);
         LocalDateTime now = LocalDateTime.now();
         Set<String> currentNames = descriptors.stream().map(ExternalMcpToolDescriptor::name).collect(Collectors.toSet());
         descriptors.forEach(descriptor -> upsertTool(server, existing.get(descriptor.name()), descriptor, now));
         existing.values().stream()
                 .filter(tool -> !currentNames.contains(tool.getName()))
                 .forEach(this::markRemoved);
+        if (changed) {
+            eventPublisher.publishEvent(new McpToolsChangedEvent(server.getId()));
+        }
     }
 
     private void upsertTool(
@@ -177,13 +189,6 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         serverMapper.updateById(server);
     }
 
-    private void markSyncFailed(AiMcpServerDO server, String errorMessage) {
-        server.setLastSyncTime(LocalDateTime.now());
-        server.setLastSyncStatus(AiMcpConstants.SYNC_STATUS_FAILED);
-        server.setLastSyncError(errorMessage);
-        serverMapper.updateById(server);
-    }
-
     private AiMcpServerDO newServer(AdminAiMcpServerCreateReqVO req) {
         AiMcpServerDO server = new AiMcpServerDO();
         server.setKey(req.getKey());
@@ -220,6 +225,45 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
             return;
         }
         throw exception(GlobalErrorCodeConstants.NOT_IMPLEMENTED, "当前版本不支持 stdio MCP 同步");
+    }
+
+    private boolean hasSnapshotChanged(
+            AiMcpServerDO server,
+            Map<String, AiMcpToolDO> existing,
+            List<ExternalMcpToolDescriptor> descriptors) {
+        Set<String> remoteNames = descriptors.stream()
+                .map(ExternalMcpToolDescriptor::name)
+                .collect(Collectors.toSet());
+        boolean descriptorChanged = descriptors.stream().anyMatch(descriptor -> toolChanged(
+                server, existing.get(descriptor.name()), descriptor));
+        if (descriptorChanged) {
+            return true;
+        }
+        return existing.values().stream().anyMatch(tool ->
+                AiMcpConstants.SYNC_STATE_CURRENT.equals(tool.getSyncState())
+                        && !remoteNames.contains(tool.getName()));
+    }
+
+    private boolean toolChanged(
+            AiMcpServerDO server, AiMcpToolDO tool, ExternalMcpToolDescriptor descriptor) {
+        return tool == null
+                || !Objects.equals(tool.getDisplayName(), descriptor.displayName())
+                || !Objects.equals(tool.getDescription(), descriptor.description())
+                || !Objects.equals(tool.getInputSchemaJson(), descriptor.inputSchemaJson())
+                || !Objects.equals(tool.getRiskLevel(), server.getRiskLevel())
+                || !CommonStatusEnum.isEnable(tool.getStatus())
+                || !AiMcpConstants.SYNC_STATE_CURRENT.equals(tool.getSyncState());
+    }
+
+    private void syncToolsQuietly(Long serverId, String transport) {
+        if (!AiMcpConstants.isRemoteTransport(transport)) {
+            return;
+        }
+        try {
+            syncTools(serverId);
+        } catch (RuntimeException ignored) {
+            // 配置写入必须保留，同步失败状态已由独立事务记录，管理员可稍后重试。
+        }
     }
 
     private AiMcpServerDO validateServerExists(Long id) {
