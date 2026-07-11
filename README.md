@@ -133,3 +133,11 @@ GATEWAY_MCP_TOKEN='uai_mcp_xxx' ./mvnw \
 ```
 
 该测试分别通过 `/mcp` 与 `/sse` 执行 `tools/list`，并调用 Context7 与 DeepWiki 的只读工具。完整客户端验收再通过 Token 页面复制 Claude Code/Codex 配置；Codex 0.133.0 的 URL 配置只支持 Streamable HTTP，不支持 SSE URL。
+
+四向协议矩阵测试会临时注册本地 HTTP/SSE Server，并自动创建、绑定和清理测试 Token 与关系。执行前会验证指定 Scenario/Capability 没有既有关系，避免覆盖共享数据：
+
+```bash
+./mvnw -pl ai-gateway-modules/ai-gateway-ai/ai-gateway-ai-service -am \
+  -Dtest=McpGatewayFourWayIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -DgatewayMcpSmoke=true test
+```

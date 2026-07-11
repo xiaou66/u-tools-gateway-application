@@ -1,0 +1,342 @@
+package com.ai.gateway.module.ai.mcp.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
+import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.spec.McpSchema;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * Gateway 四向协议集成测试，在真实应用上组合两种入站与两种本地出站协议。
+ */
+class McpGatewayFourWayIntegrationTest {
+    /** JSON 序列化器。 */
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    /** 管理 API Client。 */
+    private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
+    /** 测试环境默认 Gateway 地址。 */
+    private static final String DEFAULT_BASE_URI = "http://127.0.0.1:18080";
+    /** 测试使用的既有 Scenario。 */
+    private static final long SCENARIO_ID = 1L;
+    /** 测试使用的既有 Capability。 */
+    private static final long CAPABILITY_ID = 4L;
+    /** MCP 请求超时。 */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+
+    /**
+     * HTTP/SSE 入站分别调用 HTTP/SSE 出站工具，四个调用都必须返回原始组合标识。
+     */
+    @Test
+    void shouldCallToolsAcrossAllInboundOutboundCombinations() throws Exception {
+        Assumptions.assumeTrue(Boolean.getBoolean("gatewayMcpSmoke"),
+                "四向真实 Gateway 测试默认关闭；使用 -DgatewayMcpSmoke=true 显式开启");
+        String baseUri = System.getProperty("gatewayMcpBaseUri", DEFAULT_BASE_URI);
+        GatewayFixture fixture = new GatewayFixture(baseUri);
+
+        try (FakeDualTransportMcpServer external = FakeDualTransportMcpServer.start()) {
+            fixture.create(external);
+            for (FakeDualTransportMcpServer.Transport inbound
+                    : FakeDualTransportMcpServer.Transport.values()) {
+                try (McpSyncClient client = connect(baseUri, fixture.plainToken(), inbound)) {
+                    assertExposed(client, fixture.httpToolName(), fixture.sseToolName());
+                    assertEcho(client, fixture.httpToolName(), inbound + "->HTTP");
+                    assertEcho(client, fixture.sseToolName(), inbound + "->SSE");
+                }
+            }
+            try (McpSyncClient client = connect(baseUri, fixture.plainToken(),
+                    FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP)) {
+                client.listTools();
+                fixture.disableToken();
+                assertThrows(RuntimeException.class, client::listTools,
+                        "Token 禁用后已有 Session 的下一次请求必须失败");
+            }
+        } finally {
+            fixture.close();
+        }
+    }
+
+    /**
+     * 创建带 Bearer Token 的真实 Gateway 入站 Client。
+     */
+    private McpSyncClient connect(
+            String baseUri, String token, FakeDualTransportMcpServer.Transport transport) {
+        var clientTransport = transport == FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP
+                ? HttpClientStreamableHttpTransport.builder(baseUri)
+                        .endpoint("/mcp")
+                        .customizeRequest(builder -> builder.header("Authorization", "Bearer " + token))
+                        .build()
+                : HttpClientSseClientTransport.builder(baseUri)
+                        .sseEndpoint("/sse")
+                        .customizeRequest(builder -> builder.header("Authorization", "Bearer " + token))
+                        .build();
+        McpSyncClient client = McpClient.sync(clientTransport)
+                .initializationTimeout(REQUEST_TIMEOUT)
+                .requestTimeout(REQUEST_TIMEOUT)
+                .build();
+        client.initialize();
+        return client;
+    }
+
+    /**
+     * 验证两个出站 Server 的工具都以稳定命名空间暴露。
+     */
+    private void assertExposed(McpSyncClient client, String httpToolName, String sseToolName) {
+        List<String> names = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
+        assertTrue(names.contains(httpToolName), () -> "缺少 HTTP 出站工具，实际=" + names);
+        assertTrue(names.contains(sseToolName), () -> "缺少 SSE 出站工具，实际=" + names);
+    }
+
+    /**
+     * 调用指定外部 echo 工具并验证 Gateway 未改变结果。
+     */
+    private void assertEcho(McpSyncClient client, String toolName, String value) {
+        McpSchema.CallToolResult result = client.callTool(
+                new McpSchema.CallToolRequest(toolName, Map.of("value", value)));
+        assertFalse(Boolean.TRUE.equals(result.isError()), () -> toolName + " 返回 isError=true");
+        assertEquals(value, ((McpSchema.TextContent) result.content().getFirst()).text());
+    }
+
+    /**
+     * 管理真实 Gateway 的临时 Server、权限关系和 Token，确保异常路径也执行清理。
+     */
+    private static final class GatewayFixture implements AutoCloseable {
+        /** Gateway 根地址。 */
+        private final String baseUri;
+        /** 本轮唯一键前缀。 */
+        private final String keyPrefix = "e2e_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        /** HTTP 出站 Server ID。 */
+        private Long httpServerId;
+        /** SSE 出站 Server ID。 */
+        private Long sseServerId;
+        /** 临时 MCP Token ID。 */
+        private Long tokenId;
+        /** 临时 MCP Token 明文，仅保存在当前测试进程内存。 */
+        private String plainToken;
+        /** 是否由本测试新建 Scenario-Capability 关系。 */
+        private boolean scenarioCapabilityBound;
+
+        /**
+         * 创建绑定指定 Gateway 的临时资源管理器。
+         *
+         * @param baseUri Gateway 根地址
+         */
+        private GatewayFixture(String baseUri) {
+            this.baseUri = baseUri;
+        }
+
+        /**
+         * 注册双协议外部 Server、同步工具、绑定权限并创建临时 Token。
+         */
+        private void create(FakeDualTransportMcpServer external) throws Exception {
+            assertCleanCapabilityState();
+            httpServerId = createServer("http", "STREAMABLE_HTTP",
+                    external.endpoint(FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP));
+            sseServerId = createServer("sse", "SSE",
+                    external.endpoint(FakeDualTransportMcpServer.Transport.SSE));
+            bindResource(httpServerId);
+            bindResource(sseServerId);
+            post("/admin/ai/scenarios/capabilities/bind",
+                    Map.of("scenarioId", SCENARIO_ID, "capabilityId", CAPABILITY_ID, "priority", 100));
+            scenarioCapabilityBound = true;
+            JsonNode token = post("/app/ai/mcp-tokens/create",
+                    Map.of("name", "四向协议自动化", "projectId", 1, "scenarioId", SCENARIO_ID));
+            tokenId = token.path("id").longValue();
+            plainToken = token.path("plainToken").textValue();
+            assertTrue(plainToken != null && plainToken.startsWith("uai_mcp_"));
+        }
+
+        /**
+         * 返回只在当前测试进程使用的临时 Token。
+         */
+        private String plainToken() {
+            return plainToken;
+        }
+
+        /**
+         * 返回 HTTP 出站工具的 Gateway 暴露名。
+         */
+        private String httpToolName() {
+            return keyPrefix + "_http.echo";
+        }
+
+        /**
+         * 返回 SSE 出站工具的 Gateway 暴露名。
+         */
+        private String sseToolName() {
+            return keyPrefix + "_sse.echo";
+        }
+
+        /**
+         * 创建外部 MCP Server；服务端会立即同步本地夹具的工具快照。
+         */
+        private Long createServer(String suffix, String transport, String endpoint) throws Exception {
+            JsonNode id = post("/admin/ai/mcp-servers/create", Map.of(
+                    "key", keyPrefix + "_" + suffix,
+                    "name", "四向协议 " + suffix,
+                    "transport", transport,
+                    "endpoint", endpoint,
+                    "riskLevel", "low"));
+            return id.longValue();
+        }
+
+        /**
+         * 将整个临时 Server 绑定到测试 Capability，使其当前工具快照可见。
+         */
+        private void bindResource(Long serverId) throws Exception {
+            post("/admin/ai/capabilities/resources/bind", Map.of(
+                    "capabilityId", CAPABILITY_ID,
+                    "resourceType", "MCP_SERVER",
+                    "resourceId", serverId));
+        }
+
+        /**
+         * 禁用当前测试 Token，用于验证已建立 Session 不会绕过下一次请求鉴权。
+         */
+        private void disableToken() throws Exception {
+            put("/app/ai/mcp-tokens/disable?id=" + tokenId);
+        }
+
+        /**
+         * 测试使用共享 Scenario/Capability 前要求无既有关系，避免清理用户数据。
+         */
+        private void assertCleanCapabilityState() throws Exception {
+            assertEquals(0, get("/admin/ai/capabilities/resources/list?capabilityId=" + CAPABILITY_ID).size(),
+                    "Capability 4 已有资源，拒绝执行有破坏风险的四向测试");
+            assertEquals(0, get("/admin/ai/scenarios/capabilities/list?scenarioId=" + SCENARIO_ID).size(),
+                    "Scenario 1 已有能力，拒绝执行有破坏风险的四向测试");
+        }
+
+        /**
+         * 清理顺序先撤销权限，再删除 Server 与 Token；每一步独立执行避免级联失败残留。
+         */
+        @Override
+        public void close() {
+            if (scenarioCapabilityBound) {
+                delete("/admin/ai/scenarios/capabilities/unbind?scenarioId="
+                        + SCENARIO_ID + "&capabilityId=" + CAPABILITY_ID, null);
+            }
+            unbindResource(httpServerId);
+            unbindResource(sseServerId);
+            deleteServer(httpServerId);
+            deleteServer(sseServerId);
+            if (tokenId != null) {
+                delete("/app/ai/mcp-tokens/delete?id=" + tokenId, null);
+            }
+        }
+
+        /**
+         * 撤销单个临时 Server 的 Capability 绑定。
+         */
+        private void unbindResource(Long serverId) {
+            if (serverId == null) {
+                return;
+            }
+            delete("/admin/ai/capabilities/resources/unbind", Map.of(
+                    "capabilityId", CAPABILITY_ID,
+                    "resourceType", "MCP_SERVER",
+                    "resourceId", serverId));
+        }
+
+        /**
+         * 物理删除临时 Server 及工具快照。
+         */
+        private void deleteServer(Long serverId) {
+            if (serverId != null) {
+                delete("/admin/ai/mcp-servers/delete?id=" + serverId, null);
+            }
+        }
+
+        /**
+         * 调用后台 GET 接口并返回 data 节点。
+         */
+        private JsonNode get(String path) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
+                    .header("token", "test1")
+                    .GET()
+                    .build();
+            return data(send(request));
+        }
+
+        /**
+         * 调用后台 POST 接口并返回 data 节点。
+         */
+        private JsonNode post(String path, Map<String, ?> body) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
+                    .header("token", "test1")
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(body)))
+                    .build();
+            return data(send(request));
+        }
+
+        /**
+         * 调用无请求体的后台 PUT 接口并验证业务结果。
+         */
+        private JsonNode put(String path) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
+                    .header("token", "test1")
+                    .PUT(HttpRequest.BodyPublishers.noBody())
+                    .build();
+            return data(send(request));
+        }
+
+        /**
+         * 调用清理接口；清理失败继续后续步骤，避免一个残留阻止其他资源释放。
+         */
+        private void delete(String path, Map<String, ?> body) {
+            try {
+                HttpRequest.BodyPublisher publisher = body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(body));
+                HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
+                        .header("token", "test1")
+                        .header("Content-Type", "application/json")
+                        .method("DELETE", publisher)
+                        .build();
+                send(request);
+            } catch (Exception ignored) {
+                // 测试清理必须继续处理其他临时资源，最终状态由外部审计确认。
+            }
+        }
+
+        /**
+         * 发送管理请求并验证 HTTP 与业务状态，错误响应保留完整上下文。
+         */
+        private JsonNode send(HttpRequest request) throws IOException, InterruptedException {
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new AssertionError("管理 API HTTP " + response.statusCode() + ": " + response.body());
+            }
+            return OBJECT_MAPPER.readTree(response.body());
+        }
+
+        /**
+         * 提取 CommonResult.data，业务错误直接终止测试并保留响应。
+         */
+        private JsonNode data(JsonNode response) {
+            if (response.path("code").asInt() != 0) {
+                throw new AssertionError("管理 API 业务失败: " + response);
+            }
+            return response.path("data");
+        }
+    }
+}
