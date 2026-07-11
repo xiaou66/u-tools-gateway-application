@@ -19,6 +19,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,6 +66,8 @@ class McpGatewayFourWayIntegrationTest {
                     assertEcho(client, fixture.sseToolName(), inbound + "->SSE");
                 }
             }
+            assertToolsChangedNotification(baseUri, external, fixture);
+            assertExternalSessionRebuild(external, fixture);
             try (McpSyncClient client = connect(baseUri, fixture.plainToken(),
                     FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP)) {
                 client.listTools();
@@ -75,10 +81,58 @@ class McpGatewayFourWayIntegrationTest {
     }
 
     /**
+     * 只读 tools/list 断流后，Gateway 必须重建外部 HTTP Session 并重试一次。
+     */
+    private void assertExternalSessionRebuild(
+            FakeDualTransportMcpServer external, GatewayFixture fixture) throws Exception {
+        int initializeCount = external.streamableInitializeCount();
+        external.failNextStreamableListRequest();
+        fixture.syncHttpServerTools();
+        assertTrue(external.streamableInitializeCount() > initializeCount,
+                "外部 tools/list 断流后未重新 initialize Session");
+    }
+
+    /**
+     * 远端工具快照重新同步后，Gateway 必须通知活跃客户端并提供刷新后的工具列表。
+     */
+    private void assertToolsChangedNotification(
+            String baseUri, FakeDualTransportMcpServer external, GatewayFixture fixture) throws Exception {
+        CountDownLatch changed = new CountDownLatch(1);
+        AtomicReference<List<McpSchema.Tool>> refreshedTools = new AtomicReference<>(List.of());
+        Consumer<List<McpSchema.Tool>> consumer = tools -> {
+            refreshedTools.set(tools);
+            changed.countDown();
+        };
+        try (McpSyncClient client = connect(baseUri, fixture.plainToken(),
+                FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP, consumer)) {
+            client.listTools();
+            external.enableChangedTool();
+            fixture.syncHttpServerTools();
+            assertTrue(changed.await(5, TimeUnit.SECONDS), "客户端未收到 tools/list_changed");
+            assertTrue(refreshedTools.get().stream()
+                    .anyMatch(tool -> fixture.changedHttpToolName().equals(tool.name())),
+                    () -> "刷新列表缺少动态工具，实际="
+                            + refreshedTools.get().stream().map(McpSchema.Tool::name).toList());
+        }
+    }
+
+    /**
      * 创建带 Bearer Token 的真实 Gateway 入站 Client。
      */
     private McpSyncClient connect(
             String baseUri, String token, FakeDualTransportMcpServer.Transport transport) {
+        return connect(baseUri, token, transport, tools -> {
+        });
+    }
+
+    /**
+     * 创建带工具变化消费者的 Gateway 入站 Client，用于验证 list_changed 通知传播。
+     */
+    private McpSyncClient connect(
+            String baseUri,
+            String token,
+            FakeDualTransportMcpServer.Transport transport,
+            Consumer<List<McpSchema.Tool>> toolsChangeConsumer) {
         var clientTransport = transport == FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP
                 ? HttpClientStreamableHttpTransport.builder(baseUri)
                         .endpoint("/mcp")
@@ -91,6 +145,7 @@ class McpGatewayFourWayIntegrationTest {
         McpSyncClient client = McpClient.sync(clientTransport)
                 .initializationTimeout(REQUEST_TIMEOUT)
                 .requestTimeout(REQUEST_TIMEOUT)
+                .toolsChangeConsumer(toolsChangeConsumer)
                 .build();
         client.initialize();
         return client;
@@ -183,6 +238,20 @@ class McpGatewayFourWayIntegrationTest {
          */
         private String sseToolName() {
             return keyPrefix + "_sse.echo";
+        }
+
+        /**
+         * 返回 HTTP 出站 Server 新增工具的 Gateway 暴露名。
+         */
+        private String changedHttpToolName() {
+            return keyPrefix + "_http.changed_echo";
+        }
+
+        /**
+         * 触发 HTTP 出站 Server 重新同步工具快照并发布 Gateway 变化事件。
+         */
+        private void syncHttpServerTools() throws Exception {
+            post("/admin/ai/mcp-servers/sync-tools?serverId=" + httpServerId, Map.of());
         }
 
         /**

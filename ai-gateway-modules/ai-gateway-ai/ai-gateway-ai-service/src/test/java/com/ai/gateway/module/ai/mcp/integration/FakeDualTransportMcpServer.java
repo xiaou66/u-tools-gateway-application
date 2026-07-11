@@ -15,6 +15,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 本地双协议 MCP 测试服务，用于在无公网依赖的情况下验证真实 SDK 协议交换。
@@ -33,6 +35,12 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
     private final Object sseWriteLock = new Object();
     /** 当前 SSE 事件流。 */
     private volatile OutputStream sseOutput;
+    /** 是否启用用于验证 list_changed 的新增工具。 */
+    private volatile boolean changedToolEnabled;
+    /** 是否让下一次 Streamable HTTP tools/list 主动断流。 */
+    private final AtomicBoolean failNextStreamableList = new AtomicBoolean();
+    /** Streamable HTTP initialize 次数，用于证明外部 Session 已重建。 */
+    private final AtomicInteger streamableInitializeCount = new AtomicInteger();
 
     /**
      * 创建测试服务，调用方应通过 {@link #start()} 启动。
@@ -91,6 +99,27 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
     }
 
     /**
+     * 让后续 tools/list 返回新增工具，用于模拟外部 Server 的工具快照变化。
+     */
+    void enableChangedTool() {
+        changedToolEnabled = true;
+    }
+
+    /**
+     * 让下一次 Streamable HTTP tools/list 在响应前断流，此后自动恢复正常。
+     */
+    void failNextStreamableListRequest() {
+        failNextStreamableList.set(true);
+    }
+
+    /**
+     * 返回 Streamable HTTP initialize 总次数，供测试判断是否建立了新 Session。
+     */
+    int streamableInitializeCount() {
+        return streamableInitializeCount.get();
+    }
+
+    /**
      * 停止测试服务并终止可能仍保持的 SSE 长连接。
      */
     @Override
@@ -110,6 +139,14 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
         JsonNode request = OBJECT_MAPPER.readTree(exchange.getRequestBody());
         if (isNotification(request)) {
             writeEmpty(exchange, 202);
+            return;
+        }
+        String method = request.path("method").asText();
+        if ("initialize".equals(method)) {
+            streamableInitializeCount.incrementAndGet();
+        }
+        if ("tools/list".equals(method) && failNextStreamableList.compareAndSet(true, false)) {
+            exchange.close();
             return;
         }
         writeJson(exchange, 200, responseFor(request));
@@ -170,10 +207,13 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
      * 返回三个固定工具，后续生命周期测试可分别模拟正常、慢调用与结果未知。
      */
     private String toolsResult() {
+        String changedTool = changedToolEnabled
+                ? "," + tool("changed_echo", "变化后的回显工具")
+                : "";
         return "{\"tools\":["
                 + tool("echo", "回显输入" ) + ","
                 + tool("slow_call", "模拟慢调用") + ","
-                + tool("unknown_result", "模拟结果未知") + "]}";
+                + tool("unknown_result", "模拟结果未知") + changedTool + "]}";
     }
 
     /**
@@ -190,7 +230,10 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
                 return errorResponse(id, -32603, "slow_call interrupted");
             }
         }
-        if (!"echo".equals(name) && !"slow_call".equals(name) && !"unknown_result".equals(name)) {
+        if (!"echo".equals(name)
+                && !"slow_call".equals(name)
+                && !"unknown_result".equals(name)
+                && !(changedToolEnabled && "changed_echo".equals(name))) {
             return errorResponse(id, -32602, "Unknown tool: " + name);
         }
         String result = "{\"content\":[{\"type\":\"text\",\"text\":"
