@@ -5,12 +5,15 @@ import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.common.enums.AiRiskLevelConstants;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
+import com.ai.gateway.module.ai.capability.dal.dataobject.AiCapabilityResourceRelDO;
+import com.ai.gateway.module.ai.capability.dal.mapper.AiCapabilityResourceRelMapper;
 import com.ai.gateway.module.ai.mcp.common.AiMcpConstants;
 import com.ai.gateway.module.ai.mcp.proxy.config.ExternalMcpCredentialParser;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpClient;
 import com.ai.gateway.module.ai.mcp.proxy.support.ExternalMcpToolDescriptor;
 import com.ai.gateway.module.ai.mcp.proxy.transport.ExternalMcpSessionManager;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerDeleteImpactRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerUpdateReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpToolRespVO;
@@ -32,6 +35,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.Objects;
+import java.util.HashSet;
+
+import static com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants.MCP_SERVER;
+import static com.ai.gateway.module.ai.common.enums.AiCapabilityTypeConstants.MCP_TOOL;
 
 import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.exception;
 
@@ -54,6 +61,7 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
     private final ExternalMcpSessionManager sessionManager;
     private final AiMcpSyncStatusService syncStatusService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AiCapabilityResourceRelMapper resourceRelMapper;
 
     /** 创建外部 MCP Server。 */
     @Override
@@ -131,6 +139,42 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         return toolMapper.selectByServerId(serverId).stream().map(this::toolResp).toList();
     }
 
+    /**
+     * 统计物理删除将清理的快照、绑定关系与受影响 Capability。
+     */
+    @Override
+    public AdminAiMcpServerDeleteImpactRespVO getDeleteImpact(Long serverId) {
+        validateServerExists(serverId);
+        List<AiMcpToolDO> tools = toolMapper.selectByServerId(serverId);
+        List<AiCapabilityResourceRelDO> serverRelations = resourceRelMapper.selectByResource(MCP_SERVER, serverId);
+        List<AiCapabilityResourceRelDO> toolRelations = resourceRelMapper.selectByResources(MCP_TOOL, toolIds(tools));
+        Set<Long> capabilityIds = new HashSet<>();
+        serverRelations.forEach(relation -> capabilityIds.add(relation.getCapabilityId()));
+        toolRelations.forEach(relation -> capabilityIds.add(relation.getCapabilityId()));
+        AdminAiMcpServerDeleteImpactRespVO impact = new AdminAiMcpServerDeleteImpactRespVO();
+        impact.setToolCount(tools.size());
+        impact.setServerRelationCount(serverRelations.size());
+        impact.setToolRelationCount(toolRelations.size());
+        impact.setAffectedCapabilityCount(capabilityIds.size());
+        return impact;
+    }
+
+    /**
+     * 物理删除 Server；数据库操作在同一事务回滚，已关闭的网络会话无需恢复。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteServer(Long serverId) {
+        validateServerExists(serverId);
+        List<Long> toolIds = toolIds(toolMapper.selectByServerId(serverId));
+        markServerUnavailable(serverId);
+        sessionManager.invalidate(serverId);
+        resourceRelMapper.deleteByResourceIds(MCP_SERVER, List.of(serverId));
+        resourceRelMapper.deleteByResourceIds(MCP_TOOL, toolIds);
+        toolMapper.deleteByServerId(serverId);
+        serverMapper.deleteById(serverId);
+    }
+
     private void syncToolSnapshots(AiMcpServerDO server, List<ExternalMcpToolDescriptor> descriptors) {
         Map<String, AiMcpToolDO> existing = existingToolMap(server.getId());
         boolean changed = hasSnapshotChanged(server, existing, descriptors);
@@ -143,6 +187,17 @@ public class AiMcpServerServiceImpl implements AiMcpServerService {
         if (changed) {
             eventPublisher.publishEvent(new McpToolsChangedEvent(server.getId()));
         }
+    }
+
+    private List<Long> toolIds(List<AiMcpToolDO> tools) {
+        return tools.stream().map(AiMcpToolDO::getId).toList();
+    }
+
+    private void markServerUnavailable(Long serverId) {
+        AiMcpServerDO unavailable = new AiMcpServerDO();
+        unavailable.setId(serverId);
+        unavailable.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        serverMapper.updateById(unavailable);
     }
 
     private void upsertTool(

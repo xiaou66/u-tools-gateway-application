@@ -3,6 +3,7 @@ package com.ai.gateway.module.ai.mcp.server.service;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerDeleteImpactRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerUpdateReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpToolRespVO;
@@ -47,4 +48,14 @@ public interface AiMcpServerService {
      * 查询 Server 下工具快照。
      */
     List<AdminAiMcpToolRespVO> listTools(Long serverId);
+
+    /**
+     * 查询物理删除影响范围，供管理端二次确认。
+     */
+    AdminAiMcpServerDeleteImpactRespVO getDeleteImpact(Long serverId);
+
+    /**
+     * 物理删除 Server、Tool 快照及 Capability 关系，审计历史保持不变。
+     */
+    void deleteServer(Long serverId);
 }

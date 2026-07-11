@@ -4,6 +4,7 @@ import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerCreateReqVO;
+import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerDeleteImpactRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerRespVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpServerUpdateReqVO;
 import com.ai.gateway.module.ai.mcp.server.controller.admin.vo.AdminAiMcpToolRespVO;
@@ -11,6 +12,7 @@ import com.ai.gateway.module.ai.mcp.server.service.AiMcpServerService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -74,5 +76,18 @@ public class AdminAiMcpServerController {
     @GetMapping("/tools")
     public CommonResult<List<AdminAiMcpToolRespVO>> listTools(@RequestParam("serverId") Long serverId) {
         return CommonResult.success(serverService.listTools(serverId));
+    }
+
+    /** 查询 Server 物理删除的影响范围。 */
+    @GetMapping("/delete-impact")
+    public CommonResult<AdminAiMcpServerDeleteImpactRespVO> getDeleteImpact(@RequestParam("id") Long id) {
+        return CommonResult.success(serverService.getDeleteImpact(id));
+    }
+
+    /** 确认后物理删除 Server 及其运行配置关系，审计历史不删除。 */
+    @DeleteMapping("/delete")
+    public CommonResult<Boolean> delete(@RequestParam("id") Long id) {
+        serverService.deleteServer(id);
+        return CommonResult.success(true);
     }
 }

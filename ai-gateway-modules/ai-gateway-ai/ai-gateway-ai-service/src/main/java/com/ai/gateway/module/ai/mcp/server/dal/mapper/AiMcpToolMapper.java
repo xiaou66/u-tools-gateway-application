@@ -36,4 +36,15 @@ public interface AiMcpToolMapper extends BaseMapper<AiMcpToolDO> {
         return Optional.ofNullable(selectOne(new LambdaQueryWrapper<AiMcpToolDO>()
                 .eq(AiMcpToolDO::getExposedName, exposedName)));
     }
+
+    /**
+     * 按 Server 物理删除全部 Tool 快照，调用前必须先清理 Capability 关系。
+     *
+     * @param serverId Server 主键
+     * @return 删除行数
+     */
+    default int deleteByServerId(Long serverId) {
+        return delete(new LambdaQueryWrapper<AiMcpToolDO>()
+                .eq(AiMcpToolDO::getServerId, serverId));
+    }
 }

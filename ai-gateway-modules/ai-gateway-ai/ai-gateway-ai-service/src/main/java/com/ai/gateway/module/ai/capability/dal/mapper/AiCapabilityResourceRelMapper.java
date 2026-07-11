@@ -46,4 +46,49 @@ public interface AiCapabilityResourceRelMapper extends BaseMapper<AiCapabilityRe
                 .eq(AiCapabilityResourceRelDO::getResourceType, resourceType)
                 .eq(AiCapabilityResourceRelDO::getResourceId, resourceId));
     }
+
+    /**
+     * 查询指定类型与资源 ID 的全部绑定，用于删除影响统计。
+     *
+     * @param resourceType 资源类型
+     * @param resourceId 资源主键
+     * @return 匹配的能力绑定
+     */
+    default List<AiCapabilityResourceRelDO> selectByResource(String resourceType, Long resourceId) {
+        return selectList(new LambdaQueryWrapper<AiCapabilityResourceRelDO>()
+                .eq(AiCapabilityResourceRelDO::getResourceType, resourceType)
+                .eq(AiCapabilityResourceRelDO::getResourceId, resourceId));
+    }
+
+    /**
+     * 批量查询指定类型资源的全部绑定；空集合直接返回，避免生成非法 IN SQL。
+     *
+     * @param resourceType 资源类型
+     * @param resourceIds 资源主键集合
+     * @return 匹配的能力绑定
+     */
+    default List<AiCapabilityResourceRelDO> selectByResources(String resourceType, List<Long> resourceIds) {
+        if (resourceIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapper<AiCapabilityResourceRelDO>()
+                .eq(AiCapabilityResourceRelDO::getResourceType, resourceType)
+                .in(AiCapabilityResourceRelDO::getResourceId, resourceIds));
+    }
+
+    /**
+     * 批量删除指定类型资源的全部绑定；物理删除 Server 时先于资源快照执行。
+     *
+     * @param resourceType 资源类型
+     * @param resourceIds 资源主键集合
+     * @return 删除行数
+     */
+    default int deleteByResourceIds(String resourceType, List<Long> resourceIds) {
+        if (resourceIds.isEmpty()) {
+            return 0;
+        }
+        return delete(new LambdaQueryWrapper<AiCapabilityResourceRelDO>()
+                .eq(AiCapabilityResourceRelDO::getResourceType, resourceType)
+                .in(AiCapabilityResourceRelDO::getResourceId, resourceIds));
+    }
 }
