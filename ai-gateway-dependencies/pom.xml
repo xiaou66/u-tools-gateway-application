@@ -29,6 +29,7 @@
         <aliyun-oss.version>3.18.4</aliyun-oss.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <libphonenumber.version>8.13.55</libphonenumber.version>
+        <argon2-jvm.version>2.12</argon2-jvm.version>
     </properties>
 
     <dependencyManagement>
@@ -111,6 +112,11 @@
                 <groupId>com.googlecode.libphonenumber</groupId>
                 <artifactId>libphonenumber</artifactId>
                 <version>${libphonenumber.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.mkammerer</groupId>
+                <artifactId>argon2-jvm</artifactId>
+                <version>${argon2-jvm.version}</version>
             </dependency>
 
             <dependency>
