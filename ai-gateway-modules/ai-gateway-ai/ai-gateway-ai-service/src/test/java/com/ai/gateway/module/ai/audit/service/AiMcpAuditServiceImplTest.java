@@ -51,7 +51,7 @@ class AiMcpAuditServiceImplTest {
         assertEquals(1L, captor.getValue().getUserId());
         assertEquals("codex", captor.getValue().getClientType());
         assertEquals("list_projects", captor.getValue().getToolName());
-        assertEquals("success", captor.getValue().getResultStatus());
+        assertEquals(AiMcpAuditService.STATUS_SUCCESS, captor.getValue().getResultStatus());
         assertNull(captor.getValue().getErrorMessage());
     }
 

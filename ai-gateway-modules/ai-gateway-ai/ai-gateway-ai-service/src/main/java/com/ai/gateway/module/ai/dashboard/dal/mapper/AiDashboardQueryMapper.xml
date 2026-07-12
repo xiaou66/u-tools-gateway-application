@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryMapper">
+
+    <select id="selectResourceSummaries"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$ResourceSummaryRow">
+        SELECT 'PROJECT' AS type, COUNT(*) FILTER (WHERE status = 1) AS available, COUNT(*) AS total FROM ai_project
+        UNION ALL
+        SELECT 'SCENARIO', COUNT(*) FILTER (WHERE status = 1), COUNT(*) FROM ai_scenario
+        UNION ALL
+        SELECT 'SKILL', COUNT(*) FILTER (WHERE status = 1), COUNT(*) FROM ai_installed_skill
+        UNION ALL
+        SELECT 'CAPABILITY', COUNT(*) FILTER (WHERE status = 1), COUNT(*) FROM ai_capability
+        UNION ALL
+        SELECT 'MCP_SERVER', COUNT(*) FILTER (WHERE status = 1), COUNT(*) FROM ai_mcp_server
+        UNION ALL
+        SELECT 'MCP_TOKEN',
+               COUNT(*) FILTER (WHERE status = 1 AND (expires_at IS NULL OR expires_at &gt; #{now})),
+               COUNT(*)
+        FROM ai_mcp_access_token
+    </select>
+
+    <select id="selectCallSummary"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$CallSummaryRow">
+        SELECT COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE result_status = 'SUCCESS') AS success,
+               COUNT(*) FILTER (WHERE result_status = 'FAILED') AS failed,
+               COUNT(*) FILTER (WHERE result_status = 'UNKNOWN') AS unknown,
+               COUNT(*) FILTER (WHERE tool_source = 'BUILTIN') AS builtin,
+               COUNT(*) FILTER (WHERE tool_source = 'EXTERNAL_MCP') AS external_mcp
+        FROM ai_mcp_audit_log
+        WHERE create_time &gt;= #{since}
+    </select>
+
+    <select id="selectDailyTrend"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$DailyTrendRow">
+        SELECT CAST(date_trunc('day', create_time) AS date) AS date,
+               COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE result_status IN ('FAILED', 'UNKNOWN')) AS failed
+        FROM ai_mcp_audit_log
+        WHERE create_time &gt;= #{startTime}
+          AND create_time &lt; #{endTime}
+        GROUP BY CAST(date_trunc('day', create_time) AS date)
+        ORDER BY date
+    </select>
+
+    <sql id="recentAuditColumns">
+        id, create_time, project_key, scenario_key, tool_name, tool_source,
+        duration_ms, result_status, error_message
+    </sql>
+
+    <select id="selectRecentCalls"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$RecentAuditRow">
+        SELECT <include refid="recentAuditColumns"/>
+        FROM ai_mcp_audit_log
+        WHERE create_time &gt;= #{since}
+        ORDER BY create_time DESC, id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectRecentFailures"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$RecentAuditRow">
+        SELECT <include refid="recentAuditColumns"/>
+        FROM ai_mcp_audit_log
+        WHERE create_time &gt;= #{since}
+          AND result_status IN ('FAILED', 'UNKNOWN')
+        ORDER BY create_time DESC, id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectMcpServerSummaries"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$McpServerSummaryRow">
+        SELECT id, key, name, status, last_sync_time, last_sync_status, last_sync_error
+        FROM ai_mcp_server
+        ORDER BY status DESC,
+                 CASE WHEN last_sync_status = 'FAILED' THEN 0 WHEN last_sync_status IS NULL THEN 1 ELSE 2 END,
+                 id DESC
+    </select>
+</mapper>
