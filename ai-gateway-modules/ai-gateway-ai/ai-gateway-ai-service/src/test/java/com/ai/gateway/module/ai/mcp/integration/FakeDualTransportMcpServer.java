@@ -149,6 +149,10 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
             exchange.close();
             return;
         }
+        if (isUnknownResultCall(request)) {
+            exchange.close();
+            return;
+        }
         writeJson(exchange, 200, responseFor(request));
     }
 
@@ -216,9 +220,7 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
                 + tool("unknown_result", "模拟结果未知") + changedTool + "]}";
     }
 
-    /**
-     * 执行测试工具；unknown_result 当前先返回确定结果，断流由后续生命周期用例控制。
-     */
+    /** 执行正常测试工具；unknown_result 由 HTTP 入口提前断流。 */
     private String callToolResponse(JsonNode id, JsonNode params) throws IOException {
         String name = params.path("name").asText();
         String value = params.path("arguments").path("value").asText();
@@ -255,6 +257,12 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
      */
     private boolean isNotification(JsonNode request) {
         return !request.has("id");
+    }
+
+    /** 识别用于制造调用结果未知的工具请求。 */
+    private boolean isUnknownResultCall(JsonNode request) {
+        return "tools/call".equals(request.path("method").asText())
+                && "unknown_result".equals(request.path("params").path("name").asText());
     }
 
     /**

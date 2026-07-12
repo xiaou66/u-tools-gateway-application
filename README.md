@@ -134,10 +134,22 @@ GATEWAY_MCP_TOKEN='uai_mcp_xxx' ./mvnw \
 
 该测试分别通过 `/mcp` 与 `/sse` 执行 `tools/list`，并调用 Context7 与 DeepWiki 的只读工具。完整客户端验收再通过 Token 页面复制 Claude Code/Codex 配置；Codex 0.133.0 的 URL 配置只支持 Streamable HTTP，不支持 SSE URL。
 
-四向协议矩阵测试会临时注册本地 HTTP/SSE Server，并自动创建、绑定和清理测试 Token 与关系。执行前会验证指定 Scenario/Capability 没有既有关系，避免覆盖共享数据：
+四向协议矩阵测试会临时注册本地 HTTP/SSE Server，并使用 UUID 自动创建、绑定和清理 Project、Scenario、Capability、Server、Token 与关系，不依赖共享环境固定主键：
 
 ```bash
 ./mvnw -pl ai-gateway-modules/ai-gateway-ai/ai-gateway-ai-service -am \
   -Dtest=McpGatewayFourWayIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false \
   -DgatewayMcpSmoke=true test
 ```
+
+V1.0.0 发布验收使用更严格的显式入口，覆盖 Streamable HTTP 握手、Session、`initialized` 202、无效/过期/禁用 Token、内外工具权限、配置变化和审计 `SUCCESS`、`FAILED`、`UNKNOWN` 三态。Gateway 与 PostgreSQL 必须已经启动；后台 Token 只通过系统属性或环境变量传入：
+
+```bash
+GATEWAY_ADMIN_TOKEN='后台访问 Token' ./mvnw \
+  -pl ai-gateway-modules/ai-gateway-ai/ai-gateway-ai-service -am \
+  -Dtest=GatewayProtocolAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -DgatewayMcpAcceptance=true \
+  -DgatewayMcpBaseUri=http://127.0.0.1:8080 test
+```
+
+如验收数据库不是本地默认连接，同时设置 `AI_GATEWAY_DATASOURCE_URL`、`AI_GATEWAY_DATASOURCE_USERNAME` 和 `AI_GATEWAY_DATASOURCE_PASSWORD`。这些变量只用于按本轮已记录主键清理临时核心配置；缺少 `GATEWAY_ADMIN_TOKEN` 时，显式验收会直接失败而不是跳过。

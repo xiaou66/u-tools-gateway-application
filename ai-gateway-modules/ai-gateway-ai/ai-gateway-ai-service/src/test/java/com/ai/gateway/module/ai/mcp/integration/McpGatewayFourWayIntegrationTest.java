@@ -15,6 +15,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +42,6 @@ class McpGatewayFourWayIntegrationTest {
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
     /** 测试环境默认 Gateway 地址。 */
     private static final String DEFAULT_BASE_URI = "http://127.0.0.1:18080";
-    /** 测试使用的既有 Scenario。 */
-    private static final long SCENARIO_ID = 1L;
-    /** 测试使用的既有 Capability。 */
-    private static final long CAPABILITY_ID = 4L;
     /** MCP 请求超时。 */
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -184,6 +183,12 @@ class McpGatewayFourWayIntegrationTest {
         private Long sseServerId;
         /** 临时 MCP Token ID。 */
         private Long tokenId;
+        /** 临时 Project ID。 */
+        private Long projectId;
+        /** 临时 Scenario ID。 */
+        private Long scenarioId;
+        /** 临时 Capability ID。 */
+        private Long capabilityId;
         /** 临时 MCP Token 明文，仅保存在当前测试进程内存。 */
         private String plainToken;
         /** 是否由本测试新建 Scenario-Capability 关系。 */
@@ -202,7 +207,18 @@ class McpGatewayFourWayIntegrationTest {
          * 注册双协议外部 Server、同步工具、绑定权限并创建临时 Token。
          */
         private void create(FakeDualTransportMcpServer external) throws Exception {
-            assertCleanCapabilityState();
+            scenarioId = post("/admin/ai/scenarios/create", Map.of(
+                    "key", keyPrefix + "_scenario", "name", "四向协议场景",
+                    "priority", 100, "tagNames", List.of(), "techStackNames", List.of())).longValue();
+            projectId = post("/admin/ai/projects/create", Map.of(
+                    "key", keyPrefix + "_project", "name", "四向协议项目",
+                    "defaultScenarioKey", keyPrefix + "_scenario",
+                    "tagNames", List.of(), "techStackNames", List.of())).longValue();
+            post("/admin/ai/projects/scenarios/bind",
+                    Map.of("projectId", projectId, "scenarioId", scenarioId));
+            capabilityId = post("/admin/ai/capabilities/create", Map.of(
+                    "key", keyPrefix + "_capability", "name", "四向协议能力", "riskLevel", "low",
+                    "tagNames", List.of(), "techStackNames", List.of())).longValue();
             httpServerId = createServer("http", "STREAMABLE_HTTP",
                     external.endpoint(FakeDualTransportMcpServer.Transport.STREAMABLE_HTTP));
             sseServerId = createServer("sse", "SSE",
@@ -210,10 +226,10 @@ class McpGatewayFourWayIntegrationTest {
             bindResource(httpServerId);
             bindResource(sseServerId);
             post("/admin/ai/scenarios/capabilities/bind",
-                    Map.of("scenarioId", SCENARIO_ID, "capabilityId", CAPABILITY_ID, "priority", 100));
+                    Map.of("scenarioId", scenarioId, "capabilityId", capabilityId, "priority", 100));
             scenarioCapabilityBound = true;
             JsonNode token = post("/app/ai/mcp-tokens/create",
-                    Map.of("name", "四向协议自动化", "projectId", 1, "scenarioId", SCENARIO_ID));
+                    Map.of("name", "四向协议自动化", "projectId", projectId, "scenarioId", scenarioId));
             tokenId = token.path("id").longValue();
             plainToken = token.path("plainToken").textValue();
             assertTrue(plainToken != null && plainToken.startsWith("uai_mcp_"));
@@ -272,7 +288,7 @@ class McpGatewayFourWayIntegrationTest {
          */
         private void bindResource(Long serverId) throws Exception {
             post("/admin/ai/capabilities/resources/bind", Map.of(
-                    "capabilityId", CAPABILITY_ID,
+                    "capabilityId", capabilityId,
                     "resourceType", "MCP_SERVER",
                     "resourceId", serverId));
         }
@@ -285,23 +301,13 @@ class McpGatewayFourWayIntegrationTest {
         }
 
         /**
-         * 测试使用共享 Scenario/Capability 前要求无既有关系，避免清理用户数据。
-         */
-        private void assertCleanCapabilityState() throws Exception {
-            assertEquals(0, get("/admin/ai/capabilities/resources/list?capabilityId=" + CAPABILITY_ID).size(),
-                    "Capability 4 已有资源，拒绝执行有破坏风险的四向测试");
-            assertEquals(0, get("/admin/ai/scenarios/capabilities/list?scenarioId=" + SCENARIO_ID).size(),
-                    "Scenario 1 已有能力，拒绝执行有破坏风险的四向测试");
-        }
-
-        /**
          * 清理顺序先撤销权限，再删除 Server 与 Token；每一步独立执行避免级联失败残留。
          */
         @Override
         public void close() {
             if (scenarioCapabilityBound) {
                 delete("/admin/ai/scenarios/capabilities/unbind?scenarioId="
-                        + SCENARIO_ID + "&capabilityId=" + CAPABILITY_ID, null);
+                        + scenarioId + "&capabilityId=" + capabilityId, null);
             }
             unbindResource(httpServerId);
             unbindResource(sseServerId);
@@ -310,6 +316,9 @@ class McpGatewayFourWayIntegrationTest {
             if (tokenId != null) {
                 delete("/app/ai/mcp-tokens/delete?id=" + tokenId, null);
             }
+            delete("/admin/ai/projects/scenarios/unbind?projectId="
+                    + projectId + "&scenarioId=" + scenarioId, null);
+            cleanupCoreConfig();
         }
 
         /**
@@ -320,7 +329,7 @@ class McpGatewayFourWayIntegrationTest {
                 return;
             }
             delete("/admin/ai/capabilities/resources/unbind", Map.of(
-                    "capabilityId", CAPABILITY_ID,
+                    "capabilityId", capabilityId,
                     "resourceType", "MCP_SERVER",
                     "resourceId", serverId));
         }
@@ -339,7 +348,7 @@ class McpGatewayFourWayIntegrationTest {
          */
         private JsonNode get(String path) throws Exception {
             HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
-                    .header("token", "test1")
+                    .header("token", adminToken())
                     .GET()
                     .build();
             return data(send(request));
@@ -350,7 +359,7 @@ class McpGatewayFourWayIntegrationTest {
          */
         private JsonNode post(String path, Map<String, ?> body) throws Exception {
             HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
-                    .header("token", "test1")
+                    .header("token", adminToken())
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(body)))
                     .build();
@@ -362,7 +371,7 @@ class McpGatewayFourWayIntegrationTest {
          */
         private JsonNode put(String path) throws Exception {
             HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
-                    .header("token", "test1")
+                    .header("token", adminToken())
                     .PUT(HttpRequest.BodyPublishers.noBody())
                     .build();
             return data(send(request));
@@ -377,7 +386,7 @@ class McpGatewayFourWayIntegrationTest {
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(body));
                 HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path))
-                        .header("token", "test1")
+                        .header("token", adminToken())
                         .header("Content-Type", "application/json")
                         .method("DELETE", publisher)
                         .build();
@@ -406,6 +415,42 @@ class McpGatewayFourWayIntegrationTest {
                 throw new AssertionError("管理 API 业务失败: " + response);
             }
             return response.path("data");
+        }
+
+        /** 返回显式配置的后台访问 Token。 */
+        private String adminToken() {
+            return System.getProperty("gatewayAdminToken",
+                    System.getenv().getOrDefault("GATEWAY_ADMIN_TOKEN", "test1"));
+        }
+
+        /**
+         * 后台暂未提供 Project、Scenario 和 Capability 删除接口，验收夹具通过同一
+         * 数据库连接按依赖逆序清理本轮 UUID 资源，且只按已记录主键删除。
+         */
+        private void cleanupCoreConfig() {
+            String url = System.getenv().getOrDefault(
+                    "AI_GATEWAY_DATASOURCE_URL", "jdbc:postgresql://localhost:5432/ai_gateway");
+            String username = System.getenv().getOrDefault("AI_GATEWAY_DATASOURCE_USERNAME", "postgres");
+            String password = System.getenv().getOrDefault("AI_GATEWAY_DATASOURCE_PASSWORD", "postgres");
+            try (Connection connection = DriverManager.getConnection(url, username, password)) {
+                deleteById(connection, "ai_capability", capabilityId);
+                deleteById(connection, "ai_scenario", scenarioId);
+                deleteById(connection, "ai_project", projectId);
+            } catch (Exception ex) {
+                throw new AssertionError("四向协议临时核心配置清理失败，keyPrefix=" + keyPrefix, ex);
+            }
+        }
+
+        /** 按已创建主键清理单个临时核心配置。 */
+        private void deleteById(Connection connection, String table, Long id) throws Exception {
+            if (id == null) {
+                return;
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "DELETE FROM " + table + " WHERE id = ?")) {
+                statement.setLong(1, id);
+                statement.executeUpdate();
+            }
         }
     }
 }

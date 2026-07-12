@@ -41,16 +41,19 @@ public class GatewayMcpSessionRegistry {
      * @param visibility 当前上下文可见性判断
      */
     public void notifyToolsChanged(Long serverId, Predicate<McpAccessContext> visibility) {
-        sessions.values().stream()
-                .filter(entry -> visibility.test(entry.context()))
-                .forEach(this::notifySafely);
+        sessions.forEach((sessionId, entry) -> notifyIfVisible(sessionId, entry, visibility));
     }
 
-    private void notifySafely(SessionEntry entry) {
+    /** 判断可见性并隔离单个失效授权上下文。 */
+    private void notifyIfVisible(
+            String sessionId, SessionEntry entry, Predicate<McpAccessContext> visibility) {
         try {
-            entry.notifier().run();
-        } catch (RuntimeException ignored) {
-            // 通知失败不改变已经提交的工具快照，客户端可在下一次 list 时自行收敛。
+            if (visibility.test(entry.context())) {
+                entry.notifier().run();
+            }
+        } catch (RuntimeException ex) {
+            // 授权资源已删除或通知通道已关闭时，该 Session 已无法继续可靠通知。
+            sessions.remove(sessionId, entry);
         }
     }
 
