@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ai.gateway.module.ai.audit.dal.mapper.AiMcpAuditLogMapper">
+
+    <sql id="auditSelectColumns">
+        l.id,
+        l.user_id,
+        l.client_type,
+        l.tool_name,
+        l.project_key,
+        l.scenario_key,
+        l.capability_key,
+        l.tool_source,
+        l.token_id,
+        t.name AS token_display_name,
+        l.server_key,
+        l.external_tool_name,
+        l.duration_ms,
+        l.request_summary,
+        l.request_summary_json,
+        l.response_summary_json,
+        l.result_status,
+        l.error_message,
+        l.create_time
+    </sql>
+
+    <select id="selectAuditPage"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO">
+        SELECT <include refid="auditSelectColumns"/>
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_mcp_access_token t ON t.id = l.token_id
+        <where>
+            <if test="req.startTime != null">
+                l.create_time &gt;= #{req.startTime}
+            </if>
+            <if test="req.endTime != null">
+                AND l.create_time &lt;= #{req.endTime}
+            </if>
+            <if test="req.projectKey != null and req.projectKey != ''">
+                AND l.project_key = #{req.projectKey}
+            </if>
+            <if test="req.scenarioKey != null and req.scenarioKey != ''">
+                AND l.scenario_key = #{req.scenarioKey}
+            </if>
+            <if test="req.tokenId != null">
+                AND l.token_id = #{req.tokenId}
+            </if>
+            <if test="req.toolSource != null and req.toolSource != ''">
+                AND l.tool_source = #{req.toolSource}
+            </if>
+            <if test="req.serverKey != null and req.serverKey != ''">
+                AND l.server_key = #{req.serverKey}
+            </if>
+            <if test="req.toolName != null and req.toolName != ''">
+                AND l.tool_name = #{req.toolName}
+            </if>
+            <if test="req.resultStatus != null and req.resultStatus != ''">
+                AND l.result_status = #{req.resultStatus}
+            </if>
+        </where>
+        ORDER BY l.create_time DESC, l.id DESC
+    </select>
+
+    <select id="selectAuditById"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO">
+        SELECT <include refid="auditSelectColumns"/>
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_mcp_access_token t ON t.id = l.token_id
+        WHERE l.id = #{id}
+    </select>
+</mapper>

@@ -13,17 +13,17 @@ public interface AiMcpAuditService {
     /**
      * 成功状态。
      */
-    String STATUS_SUCCESS = "success";
+    String STATUS_SUCCESS = "SUCCESS";
 
     /**
      * 失败状态。
      */
-    String STATUS_FAILED = "failed";
+    String STATUS_FAILED = "FAILED";
 
     /**
      * 请求可能已在外部执行但响应丢失，调用方不得据此自动重试。
      */
-    String STATUS_UNKNOWN = "unknown";
+    String STATUS_UNKNOWN = "UNKNOWN";
 
     /**
      * 记录 MCP 工具调用审计。
