@@ -24,7 +24,7 @@
 
     <select id="selectCallSummary"
             resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$CallSummaryRow">
-        SELECT COUNT(*) AS total,
+        SELECT COUNT(*) FILTER (WHERE result_status IN ('SUCCESS', 'FAILED', 'UNKNOWN')) AS total,
                COUNT(*) FILTER (WHERE result_status = 'SUCCESS') AS success,
                COUNT(*) FILTER (WHERE result_status = 'FAILED') AS failed,
                COUNT(*) FILTER (WHERE result_status = 'UNKNOWN') AS unknown,
@@ -38,10 +38,11 @@
             resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$DailyTrendRow">
         SELECT CAST(date_trunc('day', create_time) AS date) AS date,
                COUNT(*) AS total,
-               COUNT(*) FILTER (WHERE result_status IN ('FAILED', 'UNKNOWN')) AS failed
+               COUNT(*) FILTER (WHERE result_status = 'FAILED') AS failed
         FROM ai_mcp_audit_log
         WHERE create_time &gt;= #{startTime}
           AND create_time &lt; #{endTime}
+          AND result_status IN ('SUCCESS', 'FAILED', 'UNKNOWN')
         GROUP BY CAST(date_trunc('day', create_time) AS date)
         ORDER BY date
     </select>

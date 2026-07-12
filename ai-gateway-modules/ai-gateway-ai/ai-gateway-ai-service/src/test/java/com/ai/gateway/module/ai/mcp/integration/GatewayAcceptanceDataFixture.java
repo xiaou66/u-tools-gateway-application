@@ -50,10 +50,9 @@ final class GatewayAcceptanceDataFixture {
     private GatewayAcceptanceDataFixture() {
         this.baseUri = configured("gatewayMcpBaseUri", "GATEWAY_BASE_URL", "http://127.0.0.1:8080");
         this.adminToken = required("gatewayAdminToken", "GATEWAY_ADMIN_TOKEN");
-        this.jdbcUrl = configured("gatewayJdbcUrl", "AI_GATEWAY_DATASOURCE_URL",
-                "jdbc:postgresql://localhost:5432/ai_gateway");
-        this.jdbcUsername = configured("gatewayJdbcUsername", "AI_GATEWAY_DATASOURCE_USERNAME", "postgres");
-        this.jdbcPassword = configured("gatewayJdbcPassword", "AI_GATEWAY_DATASOURCE_PASSWORD", "postgres");
+        this.jdbcUrl = required("gatewayJdbcUrl", "AI_GATEWAY_DATASOURCE_URL");
+        this.jdbcUsername = required("gatewayJdbcUsername", "AI_GATEWAY_DATASOURCE_USERNAME");
+        this.jdbcPassword = required("gatewayJdbcPassword", "AI_GATEWAY_DATASOURCE_PASSWORD");
     }
 
     /** 创建独立 Project、Scenario、Capability、Server、关系和 Token。 */
@@ -174,9 +173,54 @@ final class GatewayAcceptanceDataFixture {
             put("/app/ai/mcp-tokens/disable?id=" + tokenId);
         }
 
-        /** 查询本轮 Token 的审计分页。 */
-        JsonNode auditPage() throws Exception {
-            return get("/admin/ai/audit-logs/page?pageNo=1&pageSize=100&tokenId=" + tokenId);
+        /** 更新 Project 状态。 */
+        void updateProjectStatus(int status) throws Exception {
+            updateStatus("/admin/ai/projects/update-status", projectId, status);
+        }
+
+        /** 更新 Scenario 状态。 */
+        void updateScenarioStatus(int status) throws Exception {
+            updateStatus("/admin/ai/scenarios/update-status", scenarioId, status);
+        }
+
+        /** 更新 Capability 状态。 */
+        void updateCapabilityStatus(int status) throws Exception {
+            updateStatus("/admin/ai/capabilities/update-status", capabilityId, status);
+        }
+
+        /** 更新可见 MCP Server 状态。 */
+        void updateServerStatus(int status) throws Exception {
+            updateStatus("/admin/ai/mcp-servers/update-status", serverId, status);
+        }
+
+        /** 重新同步可见 Server 工具快照。 */
+        void syncVisibleServer() throws Exception {
+            post("/admin/ai/mcp-servers/sync-tools?serverId=" + serverId, Map.of());
+        }
+
+        /** 直接从验收数据库读取本轮 Token 的审计证据。 */
+        List<AuditEvidence> auditRows() throws Exception {
+            String sql = """
+                    SELECT token_id, result_status, project_key, scenario_key, server_key, tool_name,
+                           duration_ms, error_message
+                    FROM ai_mcp_audit_log WHERE token_id = ? ORDER BY id
+                    """;
+            try (Connection connection = DriverManager.getConnection(jdbcUrl, jdbcUsername, jdbcPassword);
+                 PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setLong(1, tokenId);
+                try (var result = statement.executeQuery()) {
+                    List<AuditEvidence> rows = new ArrayList<>();
+                    while (result.next()) {
+                        rows.add(new AuditEvidence(
+                                new AuditIdentity(result.getLong("token_id"), result.getString("project_key"),
+                                        result.getString("scenario_key")),
+                                new ToolIdentity(result.getString("server_key"), result.getString("tool_name")),
+                                new AuditOutcome(result.getString("result_status"),
+                                        result.getObject("duration_ms", Long.class), result.getString("error_message"))));
+                    }
+                    return List.copyOf(rows);
+                }
+            }
         }
 
         /** 返回有效 Token 明文。 */
@@ -214,6 +258,11 @@ final class GatewayAcceptanceDataFixture {
             return keyPrefix + "_visible.unknown_result";
         }
 
+        /** 返回外部业务失败工具名。 */
+        String businessFailureToolName() {
+            return keyPrefix + "_visible.business_failure";
+        }
+
         /** 返回未绑定 Server 的工具名。 */
         String hiddenToolName() {
             return keyPrefix + "_hidden.echo";
@@ -231,10 +280,8 @@ final class GatewayAcceptanceDataFixture {
                 cleanupApi(() -> deleteRequired("/admin/ai/capabilities/resources/unbind", Map.of(
                         "capabilityId", capabilityId, "resourceType", "MCP_SERVER", "resourceId", serverId)));
             }
-            cleanupRelation("/admin/ai/scenarios/capabilities/unbind?scenarioId=", scenarioId,
-                    "&capabilityId=", capabilityId);
-            cleanupRelation("/admin/ai/projects/scenarios/unbind?projectId=", projectId,
-                    "&scenarioId=", scenarioId);
+            cleanupScenarioCapability();
+            cleanupProjectScenario();
             cleanupById("/admin/ai/mcp-servers/delete?id=", serverId);
             cleanupById("/admin/ai/mcp-servers/delete?id=", hiddenServerId);
             cleanupById("/app/ai/mcp-tokens/delete?id=", tokenId);
@@ -256,12 +303,22 @@ final class GatewayAcceptanceDataFixture {
             }
         }
 
-        /** 两端主键都存在时清理关系。 */
-        private void cleanupRelation(String prefix, Long leftId, String separator, Long rightId) {
-            if (leftId == null || rightId == null) {
+        /** 主键完整时清理 Scenario-Capability 关系。 */
+        private void cleanupScenarioCapability() {
+            if (scenarioId == null || capabilityId == null) {
                 return;
             }
-            cleanupApi(() -> deleteRequired(prefix + leftId + separator + rightId, null));
+            cleanupApi(() -> deleteRequired("/admin/ai/scenarios/capabilities/unbind?scenarioId="
+                    + scenarioId + "&capabilityId=" + capabilityId, null));
+        }
+
+        /** 主键完整时清理 Project-Scenario 关系。 */
+        private void cleanupProjectScenario() {
+            if (projectId == null || scenarioId == null) {
+                return;
+            }
+            cleanupApi(() -> deleteRequired("/admin/ai/projects/scenarios/unbind?projectId="
+                    + projectId + "&scenarioId=" + scenarioId, null));
         }
 
         /** 主键存在时调用单资源删除接口。 */
@@ -302,6 +359,15 @@ final class GatewayAcceptanceDataFixture {
     /** 调用无请求体 PUT 接口。 */
     private JsonNode put(String path) throws Exception {
         return data(send(request(path).PUT(HttpRequest.BodyPublishers.noBody()).build()));
+    }
+
+    /** 调用通用状态更新接口。 */
+    private void updateStatus(String path, Long id, int status) throws Exception {
+        HttpRequest request = request(path).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(
+                        OBJECT_MAPPER.writeValueAsString(Map.of("id", id, "status", status))))
+                .build();
+        data(send(request));
     }
 
     /** 调用必须成功的 DELETE 接口。 */
@@ -376,5 +442,21 @@ final class GatewayAcceptanceDataFixture {
 
     /** 单条参数化清理目标。 */
     private record DeleteTarget(String table, String column, Long id) {
+    }
+
+    /** 数据库审计验收所需的完整证据字段。 */
+    record AuditEvidence(AuditIdentity identity, ToolIdentity tool, AuditOutcome outcome) {
+    }
+
+    /** 审计中的 Project 与 Scenario 定位。 */
+    record AuditIdentity(Long tokenId, String projectKey, String scenarioKey) {
+    }
+
+    /** 审计中的 Server 与 Tool 定位。 */
+    record ToolIdentity(String serverKey, String toolName) {
+    }
+
+    /** 审计结果、耗时与错误摘要。 */
+    record AuditOutcome(String status, Long durationMs, String errorMessage) {
     }
 }

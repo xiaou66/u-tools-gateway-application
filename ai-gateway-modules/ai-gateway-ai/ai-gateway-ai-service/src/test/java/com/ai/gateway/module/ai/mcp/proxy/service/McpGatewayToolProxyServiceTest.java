@@ -11,6 +11,7 @@ import com.ai.gateway.module.ai.mcp.server.dal.dataobject.AiMcpServerDO;
 import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
 import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -90,6 +91,26 @@ class McpGatewayToolProxyServiceTest {
         when(registry.listVisibleTools(context)).thenReturn(List.of(descriptor()));
 
         assertThrows(ServiceException.class, () -> proxyService.callTool(context, "jira.delete_issue", Map.of()));
+    }
+
+    /** 外部 MCP 明确返回 isError 时应保留业务结果并记录 FAILED。 */
+    @Test
+    void callTool_shouldRecordFailedAuditForExternalBusinessError() {
+        McpAccessContext context = new McpAccessContext(7L, 9L, "gateway", "bugfix");
+        AiMcpServerDO server = server();
+        McpSchema.CallToolResult failure = McpSchema.CallToolResult.builder()
+                .addTextContent("远程业务校验失败").isError(true).build();
+        when(registry.listVisibleTools(context)).thenReturn(List.of(descriptor()));
+        when(mcpServerMapper.selectByKey("jira")).thenReturn(Optional.of(server));
+        when(externalMcpClient.callTool(server, "search_issue", Map.of())).thenReturn(failure);
+
+        assertEquals(failure, proxyService.callTool(context, "jira.search_issue", Map.of()));
+
+        ArgumentCaptor<AiMcpAuditService.RecordCommand> captor =
+                ArgumentCaptor.forClass(AiMcpAuditService.RecordCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(AiMcpAuditService.STATUS_FAILED, captor.getValue().getResultStatus());
+        assertEquals("外部 MCP 返回业务失败", captor.getValue().getErrorMessage());
     }
 
     private GatewayMcpToolDescriptor descriptor() {

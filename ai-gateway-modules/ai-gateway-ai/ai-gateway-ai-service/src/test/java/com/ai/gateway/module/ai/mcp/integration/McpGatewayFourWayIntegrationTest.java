@@ -419,8 +419,7 @@ class McpGatewayFourWayIntegrationTest {
 
         /** 返回显式配置的后台访问 Token。 */
         private String adminToken() {
-            return System.getProperty("gatewayAdminToken",
-                    System.getenv().getOrDefault("GATEWAY_ADMIN_TOKEN", "test1"));
+            return required("gatewayAdminToken", "GATEWAY_ADMIN_TOKEN");
         }
 
         /**
@@ -428,10 +427,9 @@ class McpGatewayFourWayIntegrationTest {
          * 数据库连接按依赖逆序清理本轮 UUID 资源，且只按已记录主键删除。
          */
         private void cleanupCoreConfig() {
-            String url = System.getenv().getOrDefault(
-                    "AI_GATEWAY_DATASOURCE_URL", "jdbc:postgresql://localhost:5432/ai_gateway");
-            String username = System.getenv().getOrDefault("AI_GATEWAY_DATASOURCE_USERNAME", "postgres");
-            String password = System.getenv().getOrDefault("AI_GATEWAY_DATASOURCE_PASSWORD", "postgres");
+            String url = required("gatewayJdbcUrl", "AI_GATEWAY_DATASOURCE_URL");
+            String username = required("gatewayJdbcUsername", "AI_GATEWAY_DATASOURCE_USERNAME");
+            String password = required("gatewayJdbcPassword", "AI_GATEWAY_DATASOURCE_PASSWORD");
             try (Connection connection = DriverManager.getConnection(url, username, password)) {
                 deleteById(connection, "ai_capability", capabilityId);
                 deleteById(connection, "ai_scenario", scenarioId);
@@ -451,6 +449,18 @@ class McpGatewayFourWayIntegrationTest {
                 statement.setLong(1, id);
                 statement.executeUpdate();
             }
+        }
+
+        /** 读取显式测试配置，缺失时拒绝运行有状态验收。 */
+        private String required(String property, String environment) {
+            String value = System.getProperty(property);
+            if (value == null || value.isBlank()) {
+                value = System.getenv(environment);
+            }
+            if (value == null || value.isBlank()) {
+                throw new IllegalStateException("四向协议测试缺少配置：-D" + property + " 或 " + environment);
+            }
+            return value;
         }
     }
 }

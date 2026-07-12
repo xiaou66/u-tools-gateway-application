@@ -12,6 +12,7 @@ import com.ai.gateway.module.ai.mcp.server.dal.mapper.AiMcpServerMapper;
 import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -54,6 +55,11 @@ public class McpGatewayToolProxyService {
         long start = System.currentTimeMillis();
         try {
             Object result = externalMcpClient.callTool(server, tool.externalToolName(), arguments);
+            if (isBusinessFailure(result)) {
+                record(context, tool, arguments, result, AiMcpAuditService.STATUS_FAILED, start,
+                        "外部 MCP 返回业务失败");
+                return result;
+            }
             record(context, tool, arguments, result, AiMcpAuditService.STATUS_SUCCESS, start, null);
             return result;
         } catch (ExternalMcpCallResultUnknownException ex) {
@@ -63,6 +69,12 @@ public class McpGatewayToolProxyService {
             record(context, tool, arguments, null, AiMcpAuditService.STATUS_FAILED, start, ex.getMessage());
             throw ex;
         }
+    }
+
+    /** 识别 MCP 协议中已得到确定响应的业务失败。 */
+    private boolean isBusinessFailure(Object result) {
+        return result instanceof McpSchema.CallToolResult callResult
+                && Boolean.TRUE.equals(callResult.isError());
     }
 
     private void record(

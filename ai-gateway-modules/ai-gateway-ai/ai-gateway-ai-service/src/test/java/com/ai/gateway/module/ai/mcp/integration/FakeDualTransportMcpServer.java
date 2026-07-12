@@ -217,13 +217,18 @@ final class FakeDualTransportMcpServer implements AutoCloseable {
         return "{\"tools\":["
                 + tool("echo", "回显输入" ) + ","
                 + tool("slow_call", "模拟慢调用") + ","
-                + tool("unknown_result", "模拟结果未知") + changedTool + "]}";
+                + tool("unknown_result", "模拟结果未知") + ","
+                + tool("business_failure", "模拟外部业务失败") + changedTool + "]}";
     }
 
     /** 执行正常测试工具；unknown_result 由 HTTP 入口提前断流。 */
     private String callToolResponse(JsonNode id, JsonNode params) throws IOException {
         String name = params.path("name").asText();
         String value = params.path("arguments").path("value").asText();
+        if ("business_failure".equals(name)) {
+            String result = "{\"content\":[{\"type\":\"text\",\"text\":\"业务校验失败\"}],\"isError\":true}";
+            return successResponse(id, result);
+        }
         if ("slow_call".equals(name)) {
             try {
                 Thread.sleep(SLOW_CALL_MILLIS);

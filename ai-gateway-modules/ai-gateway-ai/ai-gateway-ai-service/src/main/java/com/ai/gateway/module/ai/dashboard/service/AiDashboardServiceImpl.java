@@ -62,6 +62,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 转换调用摘要并按全部三态计算成功率。 */
     private CallSummary toCallSummary(CallSummaryRow row) {
         CallSummary result = new CallSummary();
         long total = value(row == null ? null : row.getTotal());
@@ -78,6 +79,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 将数据库稀疏趋势补齐为连续七个自然日。 */
     private List<DailyTrend> fillDailyTrend(LocalDate firstDate, List<DailyTrendRow> rows) {
         Map<LocalDate, DailyTrendRow> byDate = rows.stream()
                 .collect(Collectors.toMap(DailyTrendRow::getDate, Function.identity()));
@@ -86,6 +88,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
                 .toList();
     }
 
+    /** 转换单日趋势，缺失行按零处理。 */
     private DailyTrend dailyTrend(LocalDate date, DailyTrendRow row) {
         DailyTrend result = new DailyTrend();
         result.setDate(date);
@@ -94,6 +97,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 转换资源有效数与总数。 */
     private ResourceSummary toResource(ResourceSummaryRow row) {
         ResourceSummary result = new ResourceSummary();
         result.setType(row.getType());
@@ -102,6 +106,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 转换最近审计的安全摘要字段。 */
     private RecentAudit toRecent(RecentAuditRow row) {
         RecentAudit result = new RecentAudit();
         result.setId(row.getId());
@@ -116,6 +121,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 转换 MCP Server 现有同步状态，不执行主动探活。 */
     private McpServerSummary toMcpServer(McpServerSummaryRow row) {
         McpServerSummary result = new McpServerSummary();
         result.setId(row.getId());
@@ -128,6 +134,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         return result;
     }
 
+    /** 将数据库聚合空值统一为零。 */
     private long value(Long value) {
         return value == null ? 0L : value;
     }

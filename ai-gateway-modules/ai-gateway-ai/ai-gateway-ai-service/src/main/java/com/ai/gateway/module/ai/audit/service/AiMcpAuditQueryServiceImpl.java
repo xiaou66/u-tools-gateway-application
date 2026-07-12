@@ -57,6 +57,7 @@ public class AiMcpAuditQueryServiceImpl implements AiMcpAuditQueryService {
         return audit;
     }
 
+    /** 校验组合筛选的时间边界和枚举值。 */
     private void validate(AdminAiMcpAuditPageReqVO req) {
         if (req.getStartTime() != null && req.getEndTime() != null
                 && req.getStartTime().isAfter(req.getEndTime())) {
@@ -66,12 +67,14 @@ public class AiMcpAuditQueryServiceImpl implements AiMcpAuditQueryService {
         validateOption(req.getToolSource(), TOOL_SOURCES, "工具来源不合法");
     }
 
+    /** 校验可选字符串是否属于允许集合。 */
     private void validateOption(String value, Set<String> options, String message) {
         if (StringUtils.hasText(value) && !options.contains(value)) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, message);
         }
     }
 
+    /** 为未关联或已删除 Token 的历史记录生成安全展示名。 */
     private void fillTokenDisplayName(AdminAiMcpAuditRespVO audit) {
         if (audit.getTokenId() == null) {
             audit.setTokenDisplayName("未关联 Token");

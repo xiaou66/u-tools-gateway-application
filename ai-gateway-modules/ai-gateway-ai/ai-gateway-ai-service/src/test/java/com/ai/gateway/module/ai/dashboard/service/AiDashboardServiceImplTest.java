@@ -53,7 +53,8 @@ class AiDashboardServiceImplTest {
      */
     @Test
     void getOverview_shouldReturnNullSuccessRateWhenNoCalls() {
-        when(dashboardQueryMapper.selectCallSummary(any())).thenReturn(callSummary(0, 0, 0, 0));
+        when(dashboardQueryMapper.selectCallSummary(any())).thenReturn(
+                callSummary(new CallCounts(0, 0, 0, 0)));
 
         AdminAiDashboardOverviewRespVO result = dashboardService.getOverview();
 
@@ -68,7 +69,8 @@ class AiDashboardServiceImplTest {
      */
     @Test
     void getOverview_shouldCalculateSuccessRateAcrossAllStatuses() {
-        when(dashboardQueryMapper.selectCallSummary(any())).thenReturn(callSummary(10, 7, 2, 1));
+        when(dashboardQueryMapper.selectCallSummary(any())).thenReturn(
+                callSummary(new CallCounts(10, 7, 2, 1)));
 
         AdminAiDashboardOverviewRespVO result = dashboardService.getOverview();
 
@@ -79,14 +81,18 @@ class AiDashboardServiceImplTest {
     /**
      * 构建数据库调用统计投影。
      */
-    private CallSummaryRow callSummary(long total, long success, long failed, long unknown) {
+    private CallSummaryRow callSummary(CallCounts counts) {
         CallSummaryRow row = new CallSummaryRow();
-        row.setTotal(total);
-        row.setSuccess(success);
-        row.setFailed(failed);
-        row.setUnknown(unknown);
+        row.setTotal(counts.total());
+        row.setSuccess(counts.success());
+        row.setFailed(counts.failed());
+        row.setUnknown(counts.unknown());
         row.setBuiltin(4L);
         row.setExternalMcp(6L);
         return row;
+    }
+
+    /** 测试用三态调用统计。 */
+    private record CallCounts(long total, long success, long failed, long unknown) {
     }
 }

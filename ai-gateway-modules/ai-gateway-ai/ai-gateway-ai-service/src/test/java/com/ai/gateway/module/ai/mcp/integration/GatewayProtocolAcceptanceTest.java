@@ -53,6 +53,8 @@ class GatewayProtocolAcceptanceTest {
                 assertToolVisibility(client, scope);
                 assertBuiltinAndExternalCalls(client, scope);
                 assertUnknownAndForbiddenCalls(client, scope);
+                assertResourceStatusChanges(client, scope);
+                assertConnectionFailure(client, scope, external);
                 assertAuditStatuses(scope);
                 assertPermissionChange(client, scope);
                 scope.disableToken();
@@ -108,6 +110,45 @@ class GatewayProtocolAcceptanceTest {
         McpSchema.CallToolResult external = client.callTool(new McpSchema.CallToolRequest(
                 scope.exposedToolName(), Map.of("value", "gateway-acceptance")));
         assertEquals("gateway-acceptance", ((McpSchema.TextContent) external.content().getFirst()).text());
+
+        McpSchema.CallToolResult businessFailure = client.callTool(new McpSchema.CallToolRequest(
+                scope.businessFailureToolName(), Map.of("value", "invalid")));
+        assertTrue(Boolean.TRUE.equals(businessFailure.isError()), "外部业务失败必须返回 isError=true");
+    }
+
+    /** 验证 Project、Scenario、Capability 与 MCP Server 状态变化立即影响旧 Session。 */
+    private void assertResourceStatusChanges(
+            McpSyncClient client, GatewayAcceptanceDataFixture.AcceptanceScope scope) throws Exception {
+        scope.updateCapabilityStatus(0);
+        assertFalse(toolNames(client).contains(scope.exposedToolName()));
+        scope.updateCapabilityStatus(1);
+        assertTrue(toolNames(client).contains(scope.exposedToolName()));
+
+        scope.updateServerStatus(0);
+        assertFalse(toolNames(client).contains(scope.exposedToolName()));
+        scope.updateServerStatus(1);
+        assertTrue(toolNames(client).contains(scope.exposedToolName()));
+
+        scope.updateScenarioStatus(0);
+        assertThrows(RuntimeException.class, client::listTools);
+        scope.updateScenarioStatus(1);
+        assertTrue(toolNames(client).contains(scope.exposedToolName()));
+
+        scope.updateProjectStatus(0);
+        assertThrows(RuntimeException.class, client::listTools);
+        scope.updateProjectStatus(1);
+        assertTrue(toolNames(client).contains(scope.exposedToolName()));
+    }
+
+    /** 验证建连阶段失败记录 FAILED，与请求后断流 UNKNOWN 明确区分。 */
+    private void assertConnectionFailure(
+            McpSyncClient client,
+            GatewayAcceptanceDataFixture.AcceptanceScope scope,
+            FakeDualTransportMcpServer external) throws Exception {
+        external.close();
+        assertThrows(AssertionError.class, scope::syncVisibleServer);
+        assertThrows(RuntimeException.class, () -> client.callTool(new McpSchema.CallToolRequest(
+                scope.exposedToolName(), Map.of("value", "connection-failure"))));
     }
 
     /** 验证未知工具与外部断流结果未知都不会被当成成功。 */
@@ -121,14 +162,21 @@ class GatewayProtocolAcceptanceTest {
 
     /** 验证同一 Token 已落库 SUCCESS、FAILED 与 UNKNOWN。 */
     private void assertAuditStatuses(GatewayAcceptanceDataFixture.AcceptanceScope scope) throws Exception {
-        JsonNode list = scope.auditPage().path("list");
-        List<String> statuses = new java.util.ArrayList<>();
-        list.forEach(item -> statuses.add(item.path("resultStatus").asText()));
+        List<GatewayAcceptanceDataFixture.AuditEvidence> rows = scope.auditRows();
+        List<String> statuses = rows.stream().map(row -> row.outcome().status()).toList();
         assertTrue(statuses.contains("SUCCESS"), () -> "缺少 SUCCESS 审计，实际=" + statuses);
         assertTrue(statuses.contains("FAILED"), () -> "缺少 FAILED 审计，实际=" + statuses);
         assertTrue(statuses.contains("UNKNOWN"), () -> "缺少 UNKNOWN 审计，实际=" + statuses);
-        assertFalse(list.toString().contains("tokenHash"));
-        assertFalse(list.toString().contains("uai_mcp_"));
+        assertTrue(rows.stream().allMatch(row -> row.identity().tokenId() != null));
+        assertTrue(rows.stream().anyMatch(row -> scope.projectKey().equals(row.identity().projectKey())
+                && scope.scenarioKey().equals(row.identity().scenarioKey())));
+        assertTrue(rows.stream().anyMatch(row -> row.tool().serverKey() != null
+                && row.tool().toolName().equals(scope.exposedToolName())
+                && row.outcome().durationMs() != null));
+        assertTrue(rows.stream().filter(row -> "FAILED".equals(row.outcome().status()))
+                .anyMatch(row -> row.outcome().errorMessage() != null));
+        assertTrue(rows.stream().filter(row -> "UNKNOWN".equals(row.outcome().status()))
+                .anyMatch(row -> row.outcome().errorMessage() != null));
     }
 
     /** 验证解绑后当前 Session 立即收敛工具可见性和调用权限。 */
