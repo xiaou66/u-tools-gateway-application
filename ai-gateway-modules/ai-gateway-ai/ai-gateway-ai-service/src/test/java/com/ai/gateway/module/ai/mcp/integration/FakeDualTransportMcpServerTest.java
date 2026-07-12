@@ -14,6 +14,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,7 +38,7 @@ class FakeDualTransportMcpServerTest {
         try (FakeDualTransportMcpServer server = FakeDualTransportMcpServer.start();
                 McpSyncClient client = server.connect(transport)) {
             assertEquals("fake-dual-transport", client.getServerInfo().name());
-            assertEquals(3, client.listTools().tools().size());
+            assertBaseTools(client);
 
             McpSchema.CallToolResult result = client.callTool(new McpSchema.CallToolRequest(
                     "echo", Map.of("value", transport.name())));
@@ -65,7 +67,7 @@ class FakeDualTransportMcpServerTest {
             server.setEndpoint(fixture.endpoint(transport));
 
             try (McpSyncClient client = outboundClient.connect(server)) {
-                assertEquals(3, client.listTools().tools().size());
+                assertBaseTools(client);
                 McpSchema.CallToolResult result = client.callTool(new McpSchema.CallToolRequest(
                         "echo", Map.of("value", "production-" + transport.name())));
                 assertEquals("production-" + transport.name(),
@@ -74,6 +76,18 @@ class FakeDualTransportMcpServerTest {
         } finally {
             warningFilter.unregister();
         }
+    }
+
+    /**
+     * 校验本地夹具的基础工具契约，避免新增验收工具后仅更新数量而遗漏能力语义。
+     *
+     * @param client 已完成初始化的 MCP Client
+     */
+    private void assertBaseTools(McpSyncClient client) {
+        Set<String> toolNames = client.listTools().tools().stream()
+                .map(McpSchema.Tool::name)
+                .collect(Collectors.toSet());
+        assertEquals(Set.of("echo", "slow_call", "unknown_result", "business_failure"), toolNames);
     }
 
     /**
