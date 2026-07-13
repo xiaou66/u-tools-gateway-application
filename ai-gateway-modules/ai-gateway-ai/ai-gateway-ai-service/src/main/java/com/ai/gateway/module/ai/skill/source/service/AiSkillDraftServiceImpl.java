@@ -152,6 +152,13 @@ public class AiSkillDraftServiceImpl implements AiSkillDraftService {
         return draft.getId();
     }
 
+    /**
+     * 校验运行态 Skill 是否存在且允许执行自建 Skill 专属操作。
+     *
+     * @param installedSkillId 运行态 Skill 标识
+     * @param action 固定的操作语义，仅用于形成明确的业务错误信息，禁止传入外部输入
+     * @return 可执行该操作的自建 Skill
+     */
     private AiInstalledSkillDO customInstalledSkill(Long installedSkillId, String action) {
         AiInstalledSkillDO installed = installedSkillMapper.selectById(installedSkillId);
         if (installed == null) {
