@@ -5,7 +5,10 @@ import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -15,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -65,6 +69,7 @@ class SystemBootstrapAdminInitializerTest {
         assertTrue(user.getForcePasswordChange());
         assertEquals(0, user.getAuthorizationVersion());
         assertFalse(user.toString().contains("Temporary-8"));
+        assertFalse(user.toString().contains("$argon2id$encoded"));
     }
 
     /**
@@ -78,6 +83,20 @@ class SystemBootstrapAdminInitializerTest {
 
         verify(dataAccess, never()).createUserWithRole(any(), any());
         verifyNoInteractions(passwordService);
+    }
+
+    /**
+     * 多实例启动必须先获取事务级数据库锁，再检查用户表，避免两个实例同时观察到空表。
+     */
+    @Test
+    void run_shouldAcquireTransactionLockBeforeCheckingUserTable() throws Exception {
+        when(dataAccess.countUsers()).thenReturn(1L);
+
+        initializer().run(null);
+
+        InOrder order = inOrder(dataAccess);
+        order.verify(dataAccess).acquireBootstrapLock();
+        order.verify(dataAccess).countUsers();
     }
 
     /**
@@ -107,6 +126,38 @@ class SystemBootstrapAdminInitializerTest {
         initializer().run(null);
 
         verify(dataAccess).createUserWithRole(any(), org.mockito.ArgumentMatchers.eq(7L));
+    }
+
+    /**
+     * 密码长度下限 8 与上限 32 都应被引导入口接受。
+     *
+     * @param password 边界长度密码
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"abcdefgh", "abcdefghijklmnopqrstuvwxyzABCDEF"})
+    void run_shouldAcceptPasswordLengthBoundaries(String password) throws Exception {
+        properties.setPassword(password);
+        when(dataAccess.countUsers()).thenReturn(0L);
+        when(dataAccess.findRoleIdByNormalizedCode("super_admin")).thenReturn(7L);
+        when(passwordService.encode(password)).thenReturn("$argon2id$encoded");
+
+        initializer().run(null);
+
+        verify(dataAccess).createUserWithRole(any(), org.mockito.ArgumentMatchers.eq(7L));
+    }
+
+    /**
+     * 33 字符超过固定上限，必须明确拒绝且不执行写入。
+     */
+    @Test
+    void run_shouldRejectPasswordLongerThanMaximum() {
+        properties.setPassword("abcdefghijklmnopqrstuvwxyzABCDEFG");
+        when(dataAccess.countUsers()).thenReturn(0L);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> initializer().run(null));
+
+        assertEquals("引导管理员密码必须为 8 到 32 个字符", error.getMessage());
+        verify(dataAccess, never()).createUserWithRole(any(), any());
     }
 
     /**

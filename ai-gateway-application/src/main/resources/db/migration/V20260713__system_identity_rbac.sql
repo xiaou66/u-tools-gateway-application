@@ -1,6 +1,6 @@
 -- 系统身份与 RBAC 基础模型。权限目录和内置角色只由版本化迁移维护，避免运行时目录偏离代码校验点。
 
-CREATE TABLE IF NOT EXISTS system_user (
+CREATE TABLE IF NOT EXISTS "system_user" (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(64) NOT NULL,
     normalized_username VARCHAR(64) NOT NULL,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS system_permission (
 
 CREATE TABLE IF NOT EXISTS system_user_role (
     id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES system_user(id),
+    user_id BIGINT NOT NULL REFERENCES "system_user"(id),
     role_id BIGINT NOT NULL REFERENCES system_role(id),
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -188,7 +188,7 @@ JOIN system_role role ON role.normalized_code = mapping.role_code
 JOIN system_permission permission ON permission.code = mapping.permission_code
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
-COMMENT ON TABLE system_user IS '控制台真实用户身份，不提供物理删除能力';
+COMMENT ON TABLE "system_user" IS '控制台真实用户身份，不提供物理删除能力';
 COMMENT ON TABLE system_role IS '权限的可管理集合，内置角色不可删除';
 COMMENT ON TABLE system_permission IS '与代码校验点对应的只读固定权限目录';
 COMMENT ON TABLE system_operation_audit IS '身份与授权管理操作的脱敏审计记录';

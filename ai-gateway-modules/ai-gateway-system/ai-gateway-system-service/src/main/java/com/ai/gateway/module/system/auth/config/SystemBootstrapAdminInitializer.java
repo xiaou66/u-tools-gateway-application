@@ -55,6 +55,7 @@ public class SystemBootstrapAdminInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        dataAccess.acquireBootstrapLock();
         if (dataAccess.countUsers() > 0) {
             return;
         }

@@ -41,5 +41,6 @@ class SystemPasswordServiceImplTest {
         assertFalse(passwordService.matches("Wrong-8", encoded));
         assertFalse(encoded.contains("Correct-8"));
         assertTrue(encoded.startsWith("$argon2id$"));
+        assertTrue(encoded.contains("$m=19456,t=2,p=1$"));
     }
 }

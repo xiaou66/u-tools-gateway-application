@@ -4,12 +4,21 @@ import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * 系统用户 Mapper，提供按规范化用户名读取真实身份的数据库边界。
  */
 @Mapper
 public interface SystemUserMapper extends BaseMapper<SystemUserDO> {
+    /**
+     * 获取引导初始化专用的 PostgreSQL 事务级互斥锁。
+     *
+     * <p>双键由稳定业务命名散列得到；锁随当前事务结束自动释放，不依赖进程内状态。</p>
+     */
+    @Select("SELECT pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.bootstrap-admin'))")
+    void acquireBootstrapLock();
+
     /**
      * 按忽略大小写的规范化用户名查询用户。
      *

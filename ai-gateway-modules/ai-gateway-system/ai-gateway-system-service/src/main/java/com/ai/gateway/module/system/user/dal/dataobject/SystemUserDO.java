@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
@@ -14,7 +15,7 @@ import java.time.LocalDateTime;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-@TableName("system_user")
+@TableName("\"system_user\"")
 public class SystemUserDO extends BaseDO {
     /** 用户主键。 */
     @TableId(type = IdType.AUTO)
@@ -26,6 +27,7 @@ public class SystemUserDO extends BaseDO {
     /** 操作界面和审计中展示的名称。 */
     private String displayName;
     /** Argon2id 密码摘要，永不保存明文。 */
+    @ToString.Exclude
     private String passwordHash;
     /** 用户是否允许登录和继续访问。 */
     private Boolean enabled;

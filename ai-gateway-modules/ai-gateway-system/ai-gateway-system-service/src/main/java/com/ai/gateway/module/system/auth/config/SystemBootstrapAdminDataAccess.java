@@ -46,6 +46,13 @@ public class SystemBootstrapAdminDataAccess {
     }
 
     /**
+     * 获取随当前事务结束自动释放的数据库锁，序列化多实例引导判定。
+     */
+    public void acquireBootstrapLock() {
+        userMapper.acquireBootstrapLock();
+    }
+
+    /**
      * 查找迁移预置的内置角色 ID。
      *
      * @param normalizedCode 规范化角色编码
