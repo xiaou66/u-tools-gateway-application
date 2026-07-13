@@ -37,7 +37,7 @@
     <select id="selectUserSummary"
             resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$UserSummaryRow">
         SELECT COUNT(*) FILTER (WHERE enabled = TRUE) AS enabled, COUNT(*) AS total
-        FROM system_user
+        FROM "system_user"
     </select>
 
     <select id="selectDailyTrend"

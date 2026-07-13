@@ -16,8 +16,8 @@ public interface SystemUserMapper extends BaseMapper<SystemUserDO> {
     /**
      * 获取超级管理员保底规则专用事务锁，序列化所有可能减少启用超管数量的操作。
      */
-    @Select("SELECT pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.super-admin-guard'))")
-    void acquireSuperAdminGuardLock();
+    @Select("SELECT 1 FROM pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.super-admin-guard'))")
+    Long acquireSuperAdminGuardLock();
 
     /**
      * 原子推进用户授权版本，旧版本不匹配时不修改任何记录。
@@ -35,8 +35,8 @@ public interface SystemUserMapper extends BaseMapper<SystemUserDO> {
      *
      * <p>双键由稳定业务命名散列得到；锁随当前事务结束自动释放，不依赖进程内状态。</p>
      */
-    @Select("SELECT pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.bootstrap-admin'))")
-    void acquireBootstrapLock();
+    @Select("SELECT 1 FROM pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.bootstrap-admin'))")
+    Long acquireBootstrapLock();
 
     /**
      * 按忽略大小写的规范化用户名查询用户。
