@@ -1,3 +1,6 @@
+/*
+ * 业务定位：为登录用户提供自有 MCP Token 生命周期及创建选项接口，不承载全局 Token 管理能力。
+ */
 package com.ai.gateway.module.ai.mcp.token.controller.app;
 
 import cn.dev33.satoken.stp.StpUtil;
@@ -6,7 +9,9 @@ import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTokenReqVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
+import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpTokenCreateProjectOptionRespVO;
 import com.ai.gateway.module.ai.mcp.token.service.AiMcpAccessTokenService;
+import com.ai.gateway.module.ai.mcp.token.service.AiMcpTokenCreateOptionsQueryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,7 +32,10 @@ import java.util.List;
 @RequestMapping("/ai/mcp-tokens")
 @RequiredArgsConstructor
 public class AppAiMcpAccessTokenController {
+    /** 自有 Token 生命周期服务，继续负责所有者和创建参数校验。 */
     private final AiMcpAccessTokenService tokenService;
+    /** 创建选项独立查询服务，避免把配置读取职责并入 Token 生命周期服务。 */
+    private final AiMcpTokenCreateOptionsQueryService createOptionsQueryService;
     /** 自有 Token 仍要求用户启用且已完成首次改密。 */
     private final SystemAuthenticationAccessPolicy accessPolicy;
 
@@ -37,6 +45,17 @@ public class AppAiMcpAccessTokenController {
     @GetMapping("/list")
     public CommonResult<List<AppMcpAccessTokenRespVO>> list() {
         return CommonResult.success(tokenService.listTokens(currentUserId()));
+    }
+
+    /**
+     * 查询当前用户创建 Token 可选的启用项目及项目已绑定启用场景。
+     *
+     * @return 创建 Token 所需的最小项目与场景字段
+     */
+    @GetMapping("/create-options")
+    public CommonResult<List<AppMcpTokenCreateProjectOptionRespVO>> createOptions() {
+        currentUserId();
+        return CommonResult.success(createOptionsQueryService.listOptions());
     }
 
     /**
