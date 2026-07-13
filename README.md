@@ -1,6 +1,6 @@
-# AI Gateway 后端启动配置
+# AI Gateway 后端开发与部署
 
-本文档面向本地开发、测试环境和生产部署，说明数据库与 Redis 配置如何加载。项目通过 Spring Boot Profile 区分环境，真实连接信息通过环境变量注入，避免把数据库密码写入源码或打包产物。
+本文档面向本地开发、自动化测试和受控内网部署人员，说明运行配置、真实身份认证、服务端授权与 MCP 凭据边界。项目通过 Spring Boot Profile 区分环境，真实连接信息通过环境变量注入，避免把数据库密码或 Token 写入源码和打包产物。
 
 ## 配置流转
 
@@ -45,6 +45,81 @@ mvn -pl ai-gateway-application spring-boot:run
 ```
 
 如果使用 IntelliJ IDEA，推荐把 `.env.local` 中的键值填入 Run Configuration 的 Environment variables，避免每次手动执行 `source`。
+
+## 首位管理员引导
+
+首次部署必须通过部署平台、终端环境或 IDE 注入以下三个变量，示例值均为占位符：
+
+```bash
+AI_GATEWAY_BOOTSTRAP_ADMIN_USERNAME='<initial-admin-username>'
+AI_GATEWAY_BOOTSTRAP_ADMIN_DISPLAY_NAME='<initial-admin-display-name>'
+AI_GATEWAY_BOOTSTRAP_ADMIN_PASSWORD='<initial-admin-password>'
+```
+
+引导流程只在 `system_user` 为空时执行，并在同一事务中创建启用用户、保存密码摘要、设置首次改密标记和绑定 `super_admin`。已有任意用户时不会读取或覆盖引导账号；三个变量缺失或不完整时不会创建账号。密码必须为 8–32 个字符且不能包含完整用户名，非法密码会使应用启动失败。引导密码不会写入日志、数据库明文字段或审计。
+
+## 身份、角色与授权
+
+```mermaid
+flowchart TD
+    A["来源: 用户名和密码"] --> B["处理: 生产登录接口校验数据库身份"]
+    B -->|成功| C["状态: 独立 Sa-Token 会话"]
+    B -->|失败或用户禁用| D["结果: HTTP 200 / code 401"]
+    C -->|首次登录| E["状态: 仅允许 me、改密和退出"]
+    E -->|其他管理请求| F["结果: HTTP 200 / code 403"]
+    E -->|真实改密接口成功| G["处理: 逐请求读取启用角色和固定权限码"]
+    G -->|有权限| H["结果: HTTP 200 / code 0"]
+    G -->|无权限| I["结果: HTTP 200 / code 403"]
+```
+
+控制台使用真实用户名和密码登录。首位管理员及管理员创建的临时密码账号都必须先完成首次改密。登录态最长 12 小时，连续 30 分钟无操作失效；同一账号允许多端并发，每个客户端使用独立 Token。
+
+内置角色职责固定如下：
+
+| 角色 | 职责边界 |
+| --- | --- |
+| `super_admin` | Sa-Token 全权限语义，负责系统身份、角色、审计和全部 AI 配置的保底管理 |
+| `config_admin` | 管理 AI 配置并执行上下文调试，不管理系统用户、角色或系统审计 |
+| `auditor` | 只读查看运行概览、MCP 审计和系统审计，不执行配置写入 |
+
+权限目录由 Flyway 迁移和代码校验点共同固定，服务端注解授权与逐请求数据库查询是唯一安全边界。前端隐藏菜单或按钮只改善交互，不代表已经授权。第一版不支持动态创建权限码，也不缓存用户权限集合，因此角色权限变化会在原 Token 的下一次请求生效。
+
+所有管理 HTTP 接口无论成功、未登录或无权限均返回 HTTP 200；客户端必须读取 `CommonResult.code`：`0` 表示成功，`401` 表示登录失效，`403` 表示已登录但当前状态或权限不允许访问。
+
+## 用户与 MCP Token
+
+```mermaid
+flowchart TD
+    A["来源: 启用且已完成改密的用户"] --> B["处理: 创建自有 MCP Token"]
+    B --> C["状态: 数据库仅保存哈希，明文只返回一次"]
+    D["来源: 管理员禁用用户"] --> E["处理: 同一数据库事务禁用用户及其全部 MCP Token"]
+    E -->|提交成功| F["状态: 控制台会话注销，旧 MCP Token 禁用"]
+    E -->|任一步失败| G["状态: 用户与 Token 变更整体回滚"]
+    F --> H["结果: 原控制台 Token code 401，原 MCP Token 被拒绝"]
+    I["来源: 管理员重新启用用户"] --> J["结果: 仅恢复用户，旧 MCP Token 保持禁用"]
+```
+
+所有启用且已完成首次改密的用户都可以创建、查看、禁用和删除自己的 MCP Token，不需要额外角色权限。创建响应只展示一次明文，后续自有列表不返回明文或哈希。
+
+`ai:mcp-token:manage-all` 只允许管理员查看全部用户 Token 的安全元数据并禁用任意 Token，不能读取明文或哈希。禁用用户会同步禁用其全部 MCP Token；任一步失败时事务整体回滚。重新启用用户不会恢复旧 Token，需要用户重新创建。
+
+## 本地运行与验证
+
+本地运行需要 JDK 25、PostgreSQL 和 Redis。先准备 `.env.local` 并导出变量，再执行：
+
+```bash
+./mvnw -pl ai-gateway-application -am package -DskipTests
+java -jar ai-gateway-application/target/ai-gateway-application-1.0.0.jar
+```
+
+自动化测试和发布前打包命令：
+
+```bash
+./mvnw test
+./mvnw -pl ai-gateway-application -am package -DskipTests
+```
+
+系统第一版只适用于已建立网络隔离、访问控制、Secret 注入和日志权限管理的受控内网，不应直接暴露到公网。当前没有 MFA（多因素认证）、登录限流、验证码或登录失败锁定；这些能力不能由反向代理默认配置或前端交互替代。
 
 ## 测试与生产部署
 
@@ -102,13 +177,6 @@ Gateway 保留 5 个上下文工具，并按 Token 的 Project、Scenario、Capa
 外部 MCP Server 支持 `STREAMABLE_HTTP` 与 `SSE`。凭证格式固定为 `{"headers":{"Header-Name":"value"}}`，v0.1 原样保存但不通过查询接口回显。Server 可物理删除；删除前可查询 Tool、关系和受影响 Capability 数量，历史审计保留。
 
 ## MCP 验证
-
-自动化回归：
-
-```bash
-./mvnw test
-./mvnw -pl ai-gateway-application -am package -DskipTests
-```
 
 公网 MCP 冒烟是显式操作，不进入默认 CI。2026-07-11 已验证以下 Streamable HTTP Endpoint 的 `initialize`：
 

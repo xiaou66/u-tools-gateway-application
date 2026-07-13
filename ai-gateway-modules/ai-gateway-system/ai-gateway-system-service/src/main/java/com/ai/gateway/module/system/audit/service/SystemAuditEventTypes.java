@@ -12,6 +12,8 @@ public final class SystemAuditEventTypes {
     public static final String LOGOUT = "LOGOUT";
     /** 强制下线。 */
     public static final String FORCED_LOGOUT = "FORCED_LOGOUT";
+    /** 用户自行修改密码。 */
+    public static final String PASSWORD_CHANGED = "PASSWORD_CHANGED";
     /** 用户创建。 */
     public static final String USER_CREATED = "USER_CREATED";
     /** 用户资料更新。 */

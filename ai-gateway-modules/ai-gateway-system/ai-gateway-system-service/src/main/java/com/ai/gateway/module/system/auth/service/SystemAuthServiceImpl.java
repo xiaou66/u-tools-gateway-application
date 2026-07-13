@@ -105,6 +105,7 @@ public class SystemAuthServiceImpl implements SystemAuthService {
         user.setPasswordHash(passwordService.encode(req.getNewPassword()));
         user.setForcePasswordChange(false);
         userRepository.update(user);
+        auditPasswordChange(user);
     }
 
     /** 根据内部身份状态返回安全审计分类，成功时返回 null。 */
@@ -190,6 +191,16 @@ public class SystemAuthServiceImpl implements SystemAuthService {
         command.setTargetId(user.getId());
         command.setTargetDisplaySnapshot(user.getUsername());
         command.setSourceIp(sourceIp);
+        auditService.record(command);
+    }
+
+    /** 改密审计只记录用户身份，不保存当前密码、新密码或密码摘要。 */
+    private void auditPasswordChange(SystemUserDO user) {
+        SystemAuditCommand command = auditCommand(SystemAuditEventTypes.PASSWORD_CHANGED, user.getId(),
+                SystemAuditValues.TARGET_USER);
+        command.setOperatorDisplaySnapshot(user.getDisplayName());
+        command.setTargetId(user.getId());
+        command.setTargetDisplaySnapshot(user.getUsername());
         auditService.record(command);
     }
 
