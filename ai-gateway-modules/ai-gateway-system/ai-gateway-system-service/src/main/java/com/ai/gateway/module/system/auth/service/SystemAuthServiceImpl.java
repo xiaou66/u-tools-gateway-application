@@ -93,9 +93,7 @@ public class SystemAuthServiceImpl implements SystemAuthService {
         return buildIdentity(user, null);
     }
 
-    /**
-     * 成功改密后解除限制并注销其他设备，当前设备可继续完成登录流程。
-     */
+    /** 成功改密后仅更新密码摘要并解除首次改密限制，不改变任何现有会话。 */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePassword(Long userId, SystemChangePasswordReqVO req) {
@@ -178,7 +176,7 @@ public class SystemAuthServiceImpl implements SystemAuthService {
                 SystemAuditValues.TARGET_USER);
         command.setTargetDisplaySnapshot(normalize(username));
         command.setSourceIp(sourceIp);
-        command.setResultStatus(SystemAuditValues.RESULT_FAILURE);
+        command.setResultStatus(SystemAuditValues.RESULT_FAILED);
         command.setSummary(Map.of("failedCategory", category));
         command.setErrorSummary(category);
         auditService.recordIndependent(command);

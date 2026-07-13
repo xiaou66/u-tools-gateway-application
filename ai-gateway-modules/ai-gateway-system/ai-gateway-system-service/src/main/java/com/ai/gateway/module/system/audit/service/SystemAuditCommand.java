@@ -23,7 +23,7 @@ public class SystemAuditCommand {
     private String targetDisplaySnapshot;
     /** 来源 IP。 */
     private String sourceIp;
-    /** SUCCESS 或 FAILURE。 */
+    /** SUCCESS 或 FAILED。 */
     private String resultStatus;
     /** 只允许安全白名单字段的变更摘要。 */
     private Map<String, Object> summary;

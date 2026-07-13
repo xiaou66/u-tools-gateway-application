@@ -358,7 +358,7 @@ public class SystemUserServiceImpl implements SystemUserService {
     private void recordForcedLogoutFailure(ForcedLogoutTarget target, RuntimeException logoutError) {
         try {
             auditService.recordIndependent(forcedLogoutCommand(
-                    target, SystemAuditValues.RESULT_FAILURE, "SESSION_LOGOUT_FAILED"));
+                    target, SystemAuditValues.RESULT_FAILED, "SESSION_LOGOUT_FAILED"));
         } catch (RuntimeException auditError) {
             logoutError.addSuppressed(auditError);
         }

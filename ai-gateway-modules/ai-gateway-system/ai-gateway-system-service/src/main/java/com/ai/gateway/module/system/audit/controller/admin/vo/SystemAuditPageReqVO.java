@@ -1,6 +1,7 @@
 package com.ai.gateway.module.system.audit.controller.admin.vo;
 
 import com.ai.gateway.framework.common.pojo.PageParam;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -23,5 +24,6 @@ public class SystemAuditPageReqVO extends PageParam {
     /** 目标 ID。 */
     private Long targetId;
     /** 结果状态。 */
+    @Pattern(regexp = "SUCCESS|FAILED", message = "结果状态必须为 SUCCESS 或 FAILED")
     private String resultStatus;
 }

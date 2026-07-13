@@ -1,6 +1,7 @@
 package com.ai.gateway.module.system.auth.controller.admin.vo;
 
 import lombok.Data;
+import lombok.ToString;
 
 import java.util.List;
 
@@ -10,6 +11,7 @@ import java.util.List;
 @Data
 public class SystemAuthLoginRespVO {
     /** 当前 Token；查询 me 时为空。 */
+    @ToString.Exclude
     private String token;
     /** 当前用户摘要。 */
     private SystemAuthUserVO user;

@@ -223,7 +223,7 @@ class SystemUserServiceImplTest {
         ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
         verify(auditService).recordIndependent(captor.capture());
         assertEquals(SystemAuditEventTypes.FORCED_LOGOUT, captor.getValue().getEventType());
-        assertEquals("FAILURE", captor.getValue().getResultStatus());
+        assertEquals("FAILED", captor.getValue().getResultStatus());
         assertEquals("SESSION_LOGOUT_FAILED", captor.getValue().getErrorSummary());
     }
 

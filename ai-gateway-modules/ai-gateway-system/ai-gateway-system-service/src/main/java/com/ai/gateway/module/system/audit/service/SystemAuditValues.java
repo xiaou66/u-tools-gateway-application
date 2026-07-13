@@ -12,8 +12,8 @@ public final class SystemAuditValues {
     public static final String TARGET_SYSTEM_AUDIT = "SYSTEM_AUDIT";
     /** 成功结果。 */
     public static final String RESULT_SUCCESS = "SUCCESS";
-    /** 失败结果。 */
-    public static final String RESULT_FAILURE = "FAILURE";
+    /** 失败结果，与 MCP 审计状态词汇保持一致。 */
+    public static final String RESULT_FAILED = "FAILED";
 
     /** 常量容器不允许实例化。 */
     private SystemAuditValues() {

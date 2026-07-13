@@ -6,6 +6,7 @@ package com.ai.gateway.module.system;
 
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
 import com.ai.gateway.module.system.auth.controller.admin.vo.SystemAuthLoginReqVO;
+import com.ai.gateway.module.system.auth.controller.admin.vo.SystemAuthLoginRespVO;
 import com.ai.gateway.module.system.auth.controller.admin.vo.SystemChangePasswordReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
@@ -22,6 +23,14 @@ class SensitiveSystemVoToStringTest {
         SystemAuthLoginReqVO request = new SystemAuthLoginReqVO();
         request.setPassword("login-secret-91");
         assertExcludes(request, "login-secret-91");
+    }
+
+    /** 登录响应 Token 不得出现在响应对象字符串中。 */
+    @Test
+    void loginResponse_shouldExcludeTokenFromToString() {
+        SystemAuthLoginRespVO response = new SystemAuthLoginRespVO();
+        response.setToken("login-token-secret-98");
+        assertExcludes(response, "login-token-secret-98");
     }
 
     /** 当前密码和新密码都不得出现在改密请求字符串中。 */

@@ -61,7 +61,7 @@ perl -e 'alarm 60; exec @ARGV' ./mvnw \
 
 ## 第二轮审查修复追加（2026-07-13）
 
-- 强制下线改为完整的 after-commit 流程：事务提交后先真实执行 `logoutAllTokens`，成功后通过 `REQUIRES_NEW` 独立事务记录 `FORCED_LOGOUT SUCCESS`；注销失败则独立记录 `FAILURE` 与稳定分类 `SESSION_LOGOUT_FAILED`，随后重新抛出原异常。主事务不再预写成功审计，既有 rollback 测试验证回滚不会执行提交后动作。
+- 强制下线改为完整的 after-commit 流程：事务提交后先真实执行 `logoutAllTokens`，成功后通过 `REQUIRES_NEW` 独立事务记录 `FORCED_LOGOUT SUCCESS`；注销失败则独立记录 `FAILED` 与稳定分类 `SESSION_LOGOUT_FAILED`，随后重新抛出原异常。主事务不再预写成功审计，既有 rollback 测试验证回滚不会执行提交后动作。
 - 用户资料、角色资料和角色状态审计补齐结构化 `before` / `after`。角色描述加入嵌套安全白名单，并通过最终持久化 JSON 测试确认不会被过滤。
 - 个人修改密码只更新密码摘要与首次改密标记，不再操作任何其他设备会话；删除无调用方的 `logoutOtherTokens` 会话端口与 Sa-Token 实现。
 - 登录密码、当前密码、新密码和一次性临时密码 VO 字段统一添加 `@ToString.Exclude`，新增字符串化契约测试防止日志与调试输出泄露明文。
@@ -81,3 +81,16 @@ perl -e 'alarm 60; exec @ARGV' ./mvnw \
 ```
 
 结果：`BUILD SUCCESS`；系统 service `56` 个测试通过，整个 reactor `67` 个测试通过，`0` failures、`0` errors、`0` skipped；最终复验耗时 `7.153 s`。最大生产文件 413 行，低于 1000 行限制；新增方法最多 3 个位置参数；`git diff --check` 无格式错误。
+
+## 最终复审修复追加（2026-07-13）
+
+- 系统审计失败状态统一为 `FAILED`，常量同步改为 `RESULT_FAILED`；登录失败与强制下线失败均使用统一值，与 MCP 审计状态词汇一致。
+- 系统审计分页筛选增加 `SUCCESS|FAILED` 边界校验，契约测试验证接受 `FAILED` 并拒绝旧值 `FAILURE`。
+- `SystemAuthLoginRespVO.token` 添加 `@ToString.Exclude`，字符串化契约测试确认登录 Token 不会进入日志或调试输出。
+- 个人改密 JavaDoc 删除“注销其他设备”的过时描述，明确现有会话不受影响。
+
+### 最终复审 TDD 与验证
+
+- 定向 RED：19 个测试中 3 个按预期失败，分别命中旧失败状态、旧筛选值仍合法、登录 Token 字符串化泄露。
+- 定向 GREEN：19/19 通过。
+- 60 秒硬超时全量结果：`BUILD SUCCESS`；系统 service `59` 个测试通过，整个 reactor `70` 个测试通过，`0` failures、`0` errors、`0` skipped；最终复验耗时 `6.321 s`。
