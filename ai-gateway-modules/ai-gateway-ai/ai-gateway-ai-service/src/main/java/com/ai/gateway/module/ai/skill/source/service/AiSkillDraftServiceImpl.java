@@ -57,7 +57,7 @@ public class AiSkillDraftServiceImpl implements AiSkillDraftService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createDraft(AdminCreateSkillDraftReqVO req) {
-        AiInstalledSkillDO installed = customInstalledSkill(req.getInstalledSkillId());
+        AiInstalledSkillDO installed = customInstalledSkill(req.getInstalledSkillId(), "使用草稿编辑");
         return draftMapper.selectActiveByInstalledSkillId(installed.getId())
                 .map(AiSkillDraftDO::getId)
                 .orElseGet(() -> insertDraft(installed, req.getOrigin()));
@@ -106,7 +106,23 @@ public class AiSkillDraftServiceImpl implements AiSkillDraftService {
     @Transactional(rollbackFor = Exception.class)
     public Long publishDraft(Long draftId) {
         AiSkillDraftDO draft = draft(draftId);
-        AiInstalledSkillDO installed = customInstalledSkill(draft.getInstalledSkillId());
+        AiInstalledSkillDO installed = customInstalledSkill(draft.getInstalledSkillId(), "发布草稿");
+        return publishDraft(installed, draft);
+    }
+
+    /** publish-only 入口只选择已存在的 DRAFT 草稿，不获得创建或编辑能力。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long publishActiveDraft(Long installedSkillId) {
+        AiInstalledSkillDO installed = customInstalledSkill(installedSkillId, "发布活跃草稿");
+        AiSkillDraftDO draft = draftMapper.selectActiveByInstalledSkillId(installedSkillId)
+                .orElseThrow(() -> exception(
+                        GlobalErrorCodeConstants.BAD_REQUEST, "自建 Skill 不存在可发布的活跃草稿"));
+        return publishDraft(installed, draft);
+    }
+
+    /** 复用同一事务内的快照构建与运行态切换，避免两个发布入口产生行为差异。 */
+    private Long publishDraft(AiInstalledSkillDO installed, AiSkillDraftDO draft) {
         Map<String, AiSkillFileSnapshotDO> files = mergedFiles(draft);
         AiSkillFileSnapshotDO mainFile = mainFile(files);
         SkillManifest manifest = manifestParser.parse("SKILL.md", mainFile.getTextContent());
@@ -136,13 +152,13 @@ public class AiSkillDraftServiceImpl implements AiSkillDraftService {
         return draft.getId();
     }
 
-    private AiInstalledSkillDO customInstalledSkill(Long installedSkillId) {
+    private AiInstalledSkillDO customInstalledSkill(Long installedSkillId, String action) {
         AiInstalledSkillDO installed = installedSkillMapper.selectById(installedSkillId);
         if (installed == null) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "运行态 Skill 不存在");
         }
         if (!AiSkillSourceConstants.ORIGIN_CUSTOM.equals(installed.getOriginType())) {
-            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "只有自建 Skill 可以使用草稿编辑");
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "只有自建 Skill 可以" + action);
         }
         return installed;
     }

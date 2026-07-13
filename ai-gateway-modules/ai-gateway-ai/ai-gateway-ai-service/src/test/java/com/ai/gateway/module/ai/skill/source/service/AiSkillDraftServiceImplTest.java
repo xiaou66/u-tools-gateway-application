@@ -1,5 +1,6 @@
 package com.ai.gateway.module.ai.skill.source.service;
 
+import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminCreateSkillDraftReqVO;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminUpsertSkillDraftFileReqVO;
 import com.ai.gateway.module.ai.skill.source.dal.dataobject.AiInstalledSkillDO;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -92,6 +94,66 @@ class AiSkillDraftServiceImplTest {
         verify(fileSnapshotMapper).insert(any(AiSkillFileSnapshotDO.class));
         verify(installedSkillMapper).updateById(installed);
         verify(draftMapper).updateById(draft);
+    }
+
+    /**
+     * 按运行态 Skill 发布必须复用已有活跃草稿，不得为 publish-only 身份创建编辑态。
+     */
+    @Test
+    void publishActiveDraft_shouldPublishExistingDraftWithoutCreatingOne() {
+        AiInstalledSkillDO installed = customInstalled();
+        AiSkillDraftDO draft = draft();
+        when(installedSkillMapper.selectById(40L)).thenReturn(installed);
+        when(draftMapper.selectActiveByInstalledSkillId(40L)).thenReturn(Optional.of(draft));
+        stubPublish(draft);
+
+        service.publishActiveDraft(40L);
+
+        verify(draftMapper, never()).insert(any(AiSkillDraftDO.class));
+        verify(snapshotMapper).insert(any(AiSkillSnapshotDO.class));
+        verify(installedSkillMapper).updateById(installed);
+        verify(draftMapper).updateById(draft);
+    }
+
+    /**
+     * 没有 DRAFT 状态活跃草稿时必须明确失败，不能静默创建或发布空目录。
+     */
+    @Test
+    void publishActiveDraft_shouldRejectMissingActiveDraft() {
+        when(installedSkillMapper.selectById(40L)).thenReturn(customInstalled());
+        when(draftMapper.selectActiveByInstalledSkillId(40L)).thenReturn(Optional.empty());
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.publishActiveDraft(40L));
+
+        assertEquals("自建 Skill 不存在可发布的活跃草稿", error.getMessage());
+        verify(draftMapper, never()).insert(any(AiSkillDraftDO.class));
+        verify(snapshotMapper, never()).insert(any(AiSkillSnapshotDO.class));
+    }
+
+    /**
+     * 同步来源 Skill 不能借发布权限进入自建草稿发布流程。
+     */
+    @Test
+    void publishActiveDraft_shouldRejectSyncedSkill() {
+        AiInstalledSkillDO installed = customInstalled();
+        installed.setOriginType(AiSkillSourceConstants.ORIGIN_SYNCED);
+        when(installedSkillMapper.selectById(40L)).thenReturn(installed);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.publishActiveDraft(40L));
+
+        assertEquals("只有自建 Skill 可以发布活跃草稿", error.getMessage());
+        verify(draftMapper, never()).selectActiveByInstalledSkillId(40L);
+    }
+
+    /** 为发布测试准备基础快照、草稿文件和清单解析结果。 */
+    private void stubPublish(AiSkillDraftDO draft) {
+        when(fileSnapshotMapper.selectListBySnapshotId(draft.getBaseSnapshotId()))
+                .thenReturn(List.of(file("SKILL.md", "old-hash", "old")));
+        when(draftFileMapper.selectListByDraftId(draft.getId()))
+                .thenReturn(List.of(draftFile("SKILL.md", "new-hash", "new")));
+        when(manifestParser.parse("SKILL.md", "new")).thenReturn(manifest());
+        when(hashSupport.directoryHash(any())).thenReturn("dir-hash");
+        when(hashSupport.sourceTreeHash(any())).thenReturn("tree-hash");
     }
 
     private AdminCreateSkillDraftReqVO createReq() {

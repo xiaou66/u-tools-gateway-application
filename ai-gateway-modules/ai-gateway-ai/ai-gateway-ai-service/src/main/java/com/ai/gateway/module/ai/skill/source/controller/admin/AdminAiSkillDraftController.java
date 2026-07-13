@@ -60,4 +60,13 @@ public class AdminAiSkillDraftController {
     public CommonResult<Long> publish(@NotNull(message = "草稿 ID 不能为空") @RequestParam("draftId") Long draftId) {
         return CommonResult.success(draftService.publishDraft(draftId));
     }
+
+    /** 按运行态 Skill 发布已有活跃草稿，不授予草稿创建或文件编辑能力。 */
+    @PostMapping("/publish-active")
+    @SaCheckPermission(AI_SKILL_PUBLISH)
+    public CommonResult<Long> publishActive(
+            @NotNull(message = "运行态 Skill ID 不能为空")
+            @RequestParam("installedSkillId") Long installedSkillId) {
+        return CommonResult.success(draftService.publishActiveDraft(installedSkillId));
+    }
 }

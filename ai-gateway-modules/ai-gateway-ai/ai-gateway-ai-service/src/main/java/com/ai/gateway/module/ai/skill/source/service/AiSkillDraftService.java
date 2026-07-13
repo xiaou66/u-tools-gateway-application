@@ -19,4 +19,7 @@ public interface AiSkillDraftService {
 
     /** 发布草稿并返回新快照 ID。 */
     Long publishDraft(Long draftId);
+
+    /** 按运行态 Skill 发布当前活跃草稿，不创建或修改编辑态。 */
+    Long publishActiveDraft(Long installedSkillId);
 }
