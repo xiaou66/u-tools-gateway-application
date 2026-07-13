@@ -5,12 +5,25 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 系统用户 Mapper，提供按规范化用户名读取真实身份的数据库边界。
  */
 @Mapper
 public interface SystemUserMapper extends BaseMapper<SystemUserDO> {
+    /**
+     * 原子推进用户授权版本，旧版本不匹配时不修改任何记录。
+     */
+    @Update("""
+            UPDATE \"system_user\"
+            SET authorization_version = authorization_version + 1, update_time = CURRENT_TIMESTAMP
+            WHERE id = #{userId} AND authorization_version = #{expectedVersion}
+            """)
+    int advanceAuthorizationVersion(@Param("userId") Long userId,
+                                    @Param("expectedVersion") Integer expectedVersion);
+
     /**
      * 获取引导初始化专用的 PostgreSQL 事务级互斥锁。
      *

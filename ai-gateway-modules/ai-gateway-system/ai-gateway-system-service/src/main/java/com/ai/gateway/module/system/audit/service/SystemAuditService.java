@@ -1,0 +1,15 @@
+package com.ai.gateway.module.system.audit.service;
+
+import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.system.audit.controller.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.vo.SystemAuditPageReqVO;
+import com.ai.gateway.module.system.audit.controller.vo.SystemAuditRespVO;
+
+/** 系统身份与授权审计的写入、查询和受控清空服务。 */
+public interface SystemAuditService {
+    /** 写入不可静默失败的审计证据。 */ void record(SystemAuditCommand command);
+    /** 独立提交随后必然抛错的安全失败事件。 */ void recordIndependent(SystemAuditCommand command);
+    /** 分页查询系统审计。 */ PageResult<SystemAuditRespVO> page(SystemAuditPageReqVO req);
+    /** 查询审计详情。 */ SystemAuditRespVO get(Long id);
+    /** 二次认证后清空并留下新证据。 */ void clear(Long operatorId, String sourceIp, SystemAuditClearReqVO req);
+}
