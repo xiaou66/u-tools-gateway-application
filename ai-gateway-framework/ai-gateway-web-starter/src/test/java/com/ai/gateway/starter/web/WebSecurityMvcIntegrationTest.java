@@ -44,8 +44,8 @@ class WebSecurityMvcIntegrationTest {
             List<? extends Class<?>> interceptorTypes = List.of(mapping.getAdaptedInterceptors()).stream()
                     .map(this::interceptorType)
                     .toList();
-            assertOrdered(interceptorTypes, DevTestSaTokenAutoLoginInterceptor.class,
-                    SystemAuthenticationInterceptor.class, SaInterceptor.class);
+            assertOrdered(interceptorTypes, List.of(DevTestSaTokenAutoLoginInterceptor.class,
+                    SystemAuthenticationInterceptor.class, SaInterceptor.class));
 
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(
                             (WebApplicationContext) context.getSourceApplicationContext())
@@ -95,10 +95,11 @@ class WebSecurityMvcIntegrationTest {
         };
     }
 
-    /** 断言三类安全拦截器按指定先后顺序注册。 */
-    private void assertOrdered(List<? extends Class<?>> types, Class<?> first, Class<?> second, Class<?> third) {
-        assertTrue(types.indexOf(first) >= 0 && types.indexOf(first) < types.indexOf(second), types.toString());
-        assertTrue(types.indexOf(second) < types.indexOf(third), types.toString());
+    /** 断言安全拦截器均已注册并按期望列表顺序排列。 */
+    private void assertOrdered(List<? extends Class<?>> types, List<Class<?>> expectedOrder) {
+        List<Integer> actualIndexes = expectedOrder.stream().map(types::indexOf).toList();
+        assertTrue(actualIndexes.stream().allMatch(index -> index >= 0), types.toString());
+        assertTrue(actualIndexes.equals(actualIndexes.stream().sorted().toList()), types.toString());
     }
 
     /** 还原路径匹配包装器中的实际业务拦截器类型。 */

@@ -13,7 +13,8 @@ import java.util.Locale;
 /**
  * 首位超级管理员启动初始化器，仅在用户表为空且引导配置完整时创建强制改密账号。
  *
- * <p>该流程不记录配置内容或明文密码；已有任意用户时在读取配置字段前立即返回。</p>
+ * <p>该流程不记录配置内容或明文密码；已有任意用户时在读取配置字段前立即返回，
+ * 空库缺少完整配置时阻止启动。</p>
  */
 @Component
 public class SystemBootstrapAdminInitializer implements ApplicationRunner {
@@ -23,6 +24,8 @@ public class SystemBootstrapAdminInitializer implements ApplicationRunner {
     private static final int MAX_PASSWORD_LENGTH = 32;
     /** 内置超级管理员角色编码。 */
     private static final String SUPER_ADMIN_ROLE_CODE = "super_admin";
+    /** 空库缺少引导配置时使用固定消息，避免异常泄露配置值。 */
+    private static final String MISSING_CONFIGURATION_MESSAGE = "空库启动必须配置完整的首位管理员引导信息";
 
     /** 引导配置。 */
     private final SystemBootstrapAdminProperties properties;
@@ -59,9 +62,7 @@ public class SystemBootstrapAdminInitializer implements ApplicationRunner {
         if (dataAccess.countUsers() > 0) {
             return;
         }
-        if (!hasCompleteConfiguration()) {
-            return;
-        }
+        requireCompleteConfiguration();
         String username = properties.getUsername().trim();
         String password = properties.getPassword();
         validatePassword(username, password);
@@ -70,13 +71,15 @@ public class SystemBootstrapAdminInitializer implements ApplicationRunner {
     }
 
     /**
-     * 只有三个引导字段同时存在时才允许创建账号，部分配置不会产生残缺状态。
+     * 要求三个引导字段均包含有效文本，空库不能静默进入无管理员状态。
      */
-    private boolean hasCompleteConfiguration() {
-        return StringUtils.hasText(properties.getUsername())
+    private void requireCompleteConfiguration() {
+        if (StringUtils.hasText(properties.getUsername())
                 && StringUtils.hasText(properties.getDisplayName())
-                && properties.getPassword() != null
-                && !properties.getPassword().isEmpty();
+                && StringUtils.hasText(properties.getPassword())) {
+            return;
+        }
+        throw new IllegalStateException(MISSING_CONFIGURATION_MESSAGE);
     }
 
     /**

@@ -57,13 +57,13 @@ class McpTokenCreateOptionsQueryIntegrationTest {
         jdbc.update("DELETE FROM ai_project_scenario_rel");
         jdbc.update("DELETE FROM ai_scenario");
         jdbc.update("DELETE FROM ai_project");
-        insertProject(1L, "zeta", "同名项目", "项目 Z", 1);
-        insertProject(2L, "alpha", "同名项目", "项目 A", 1);
-        insertProject(3L, "disabled", "禁用项目", "禁用项目", 0);
-        insertScenario(11L, "zeta-scene", "同名场景", 1);
-        insertScenario(12L, "alpha-scene", "同名场景", 1);
-        insertScenario(13L, "disabled-scene", "禁用场景", 0);
-        insertScenario(14L, "unbound-scene", "未绑定场景", 1);
+        insertProject(new ProjectFixture(1L, "zeta", "同名项目", "项目 Z", 1));
+        insertProject(new ProjectFixture(2L, "alpha", "同名项目", "项目 A", 1));
+        insertProject(new ProjectFixture(3L, "disabled", "禁用项目", "禁用项目", 0));
+        insertScenario(new ScenarioFixture(11L, "zeta-scene", "同名场景", 1));
+        insertScenario(new ScenarioFixture(12L, "alpha-scene", "同名场景", 1));
+        insertScenario(new ScenarioFixture(13L, "disabled-scene", "禁用场景", 0));
+        insertScenario(new ScenarioFixture(14L, "unbound-scene", "未绑定场景", 1));
         bind(1L, 11L);
         bind(1L, 12L);
         bind(1L, 13L);
@@ -97,20 +97,20 @@ class McpTokenCreateOptionsQueryIntegrationTest {
         }
     }
 
-    /** 插入项目夹具。 */
-    private void insertProject(Long id, String key, String name, String displayName, int status) {
+    /** 插入项目夹具，使用具名对象避免位置参数混淆。 */
+    private void insertProject(ProjectFixture fixture) {
         jdbc.update("INSERT INTO ai_project "
                         + "(id, key, name, display_name, status, create_time, update_time) "
                         + "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                id, key, name, displayName, status);
+                fixture.id(), fixture.key(), fixture.name(), fixture.displayName(), fixture.status());
     }
 
-    /** 插入场景夹具。 */
-    private void insertScenario(Long id, String key, String name, int status) {
+    /** 插入场景夹具，使用具名对象避免位置参数混淆。 */
+    private void insertScenario(ScenarioFixture fixture) {
         jdbc.update("INSERT INTO ai_scenario "
                         + "(id, key, name, priority, status, create_time, update_time) "
                         + "VALUES (?, ?, ?, 0, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                id, key, name, status);
+                fixture.id(), fixture.key(), fixture.name(), fixture.status());
     }
 
     /** 插入项目场景绑定夹具。 */
@@ -118,6 +118,29 @@ class McpTokenCreateOptionsQueryIntegrationTest {
         jdbc.update("INSERT INTO ai_project_scenario_rel "
                         + "(project_id, scenario_id, create_time, update_time) "
                         + "VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", projectId, scenarioId);
+    }
+
+    /**
+     * 项目查询夹具，集中表达一行测试数据的字段语义。
+     *
+     * @param id 项目主键
+     * @param key 项目标识
+     * @param name 项目名称
+     * @param displayName 项目展示名称
+     * @param status 项目状态
+     */
+    private record ProjectFixture(Long id, String key, String name, String displayName, int status) {
+    }
+
+    /**
+     * 场景查询夹具，集中表达一行测试数据的字段语义。
+     *
+     * @param id 场景主键
+     * @param key 场景标识
+     * @param name 场景名称
+     * @param status 场景状态
+     */
+    private record ScenarioFixture(Long id, String key, String name, int status) {
     }
 
     /** 只装配查询链路依赖的生产组件。 */

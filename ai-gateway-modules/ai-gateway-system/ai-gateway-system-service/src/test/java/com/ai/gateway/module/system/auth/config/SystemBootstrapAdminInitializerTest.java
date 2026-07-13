@@ -6,11 +6,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +32,8 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 class SystemBootstrapAdminInitializerTest {
+    /** 空库缺少引导配置时对外使用的固定脱敏错误。 */
+    private static final String MISSING_CONFIGURATION_MESSAGE = "空库启动必须配置完整的首位管理员引导信息";
     /** 引导持久化边界。 */
     @Mock
     private SystemBootstrapAdminDataAccess dataAccess;
@@ -100,32 +106,42 @@ class SystemBootstrapAdminInitializerTest {
     }
 
     /**
-     * 配置缺失时不应创建不完整账号。
+     * 空库中的引导字段为 null、空或空白时必须阻止启动，避免留下无管理员系统。
+     *
+     * @param config 非法引导配置
      */
-    @Test
-    void run_shouldNotCreateAdminWhenConfigurationMissing() throws Exception {
-        properties.setPassword(null);
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingBootstrapConfigurations")
+    void run_shouldFailWhenBootstrapConfigurationMissingOrBlank(BootstrapConfig config) {
+        properties.setUsername(config.username());
+        properties.setDisplayName(config.displayName());
+        properties.setPassword(config.password());
         when(dataAccess.countUsers()).thenReturn(0L);
 
-        initializer().run(null);
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> initializer().run(null));
 
+        assertEquals(MISSING_CONFIGURATION_MESSAGE, error.getMessage());
         verify(dataAccess, never()).createUserWithRole(any(), any());
         verifyNoInteractions(passwordService);
     }
 
     /**
-     * 密码策略允许空格且不强制字符类型，完整的纯空格密码不能被误判为缺失配置。
+     * 构造覆盖全部缺失、部分缺失及三个字段各自 null、空和空白的配置集合。
+     *
+     * @return 非法引导配置参数
      */
-    @Test
-    void run_shouldAllowSpacesWhenPasswordLengthIsValid() throws Exception {
-        properties.setPassword("        ");
-        when(dataAccess.countUsers()).thenReturn(0L);
-        when(dataAccess.findRoleIdByNormalizedCode("super_admin")).thenReturn(7L);
-        when(passwordService.encode("        ")).thenReturn("$argon2id$encoded");
-
-        initializer().run(null);
-
-        verify(dataAccess).createUserWithRole(any(), org.mockito.ArgumentMatchers.eq(7L));
+    private static Stream<Arguments> missingBootstrapConfigurations() {
+        return Stream.of(
+                Arguments.of(new BootstrapConfig("全部字段缺失", null, null, null)),
+                Arguments.of(new BootstrapConfig("用户名为 null", null, "系统管理员", "Temporary-8")),
+                Arguments.of(new BootstrapConfig("展示名称为 null", "Root.Admin", null, "Temporary-8")),
+                Arguments.of(new BootstrapConfig("密码为 null", "Root.Admin", "系统管理员", null)),
+                Arguments.of(new BootstrapConfig("用户名为空", "", "系统管理员", "Temporary-8")),
+                Arguments.of(new BootstrapConfig("展示名称为空", "Root.Admin", "", "Temporary-8")),
+                Arguments.of(new BootstrapConfig("密码为空", "Root.Admin", "系统管理员", "")),
+                Arguments.of(new BootstrapConfig("用户名为空白", "  ", "系统管理员", "Temporary-8")),
+                Arguments.of(new BootstrapConfig("展示名称为空白", "Root.Admin", "  ", "Temporary-8")),
+                Arguments.of(new BootstrapConfig("密码为空白", "Root.Admin", "系统管理员", "        ")));
     }
 
     /**
@@ -194,5 +210,21 @@ class SystemBootstrapAdminInitializerTest {
      */
     private SystemBootstrapAdminInitializer initializer() {
         return new SystemBootstrapAdminInitializer(properties, dataAccess, passwordService);
+    }
+
+    /**
+     * 表达一组引导字段，避免参数化测试使用无语义的位置参数。
+     *
+     * @param description 用例描述
+     * @param username 引导用户名
+     * @param displayName 引导展示名称
+     * @param password 引导密码
+     */
+    private record BootstrapConfig(String description, String username, String displayName, String password) {
+        /** 参数化测试名称使用可读描述。 */
+        @Override
+        public String toString() {
+            return description;
+        }
     }
 }
