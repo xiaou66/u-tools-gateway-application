@@ -1,8 +1,8 @@
 package com.ai.gateway.module.system.auth.service;
 
-import com.ai.gateway.module.system.auth.vo.SystemAuthLoginReqVO;
-import com.ai.gateway.module.system.auth.vo.SystemAuthLoginRespVO;
-import com.ai.gateway.module.system.auth.vo.SystemChangePasswordReqVO;
+import com.ai.gateway.module.system.auth.controller.admin.vo.SystemAuthLoginReqVO;
+import com.ai.gateway.module.system.auth.controller.admin.vo.SystemAuthLoginRespVO;
+import com.ai.gateway.module.system.auth.controller.admin.vo.SystemChangePasswordReqVO;
 
 /**
  * 控制台认证服务，负责凭据校验、登录态和个人密码生命周期。

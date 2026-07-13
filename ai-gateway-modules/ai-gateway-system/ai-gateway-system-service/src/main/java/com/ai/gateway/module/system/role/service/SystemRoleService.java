@@ -1,12 +1,12 @@
 package com.ai.gateway.module.system.role.service;
 
 import com.ai.gateway.framework.common.pojo.PageResult;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleCreateReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRolePageReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleRespVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleSyncPermissionsReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleUpdateReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleUpdateStatusReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleCreateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRolePageReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleRespVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleSyncPermissionsReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateStatusReqVO;
 
 /** 自定义角色管理与权限集合服务。 */
 public interface SystemRoleService {

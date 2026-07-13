@@ -6,9 +6,9 @@ package com.ai.gateway.module.system.audit.service;
 
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.framework.common.pojo.PageResult;
-import com.ai.gateway.module.system.audit.controller.vo.SystemAuditClearReqVO;
-import com.ai.gateway.module.system.audit.controller.vo.SystemAuditPageReqVO;
-import com.ai.gateway.module.system.audit.controller.vo.SystemAuditRespVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditPageReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditRespVO;
 import com.ai.gateway.module.system.audit.dal.dataobject.SystemOperationAuditDO;
 import com.ai.gateway.module.system.auth.support.SystemPasswordService;
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
@@ -38,7 +38,11 @@ public class SystemAuditServiceImpl implements SystemAuditService {
     private static final String SUPER_ADMIN = "super_admin";
     /** 摘要字段白名单，顺序同时稳定 JSON 展示。 */
     private static final List<String> SAFE_SUMMARY_KEYS = List.of(
-            "displayName", "enabled", "roles", "permissions", "failedCategory", "clearedCount");
+            "displayName", "enabled", "roles", "permissions", "before", "after",
+            "affectedTokenCount", "failedCategory", "clearedCount");
+    /** 变更前后状态允许出现的业务字段。 */
+    private static final List<String> SAFE_STATE_KEYS = List.of(
+            "displayName", "enabled", "roles", "permissions");
     /** Jackson 结构化序列化器，配置固定后可安全并发复用。 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     /** 审计事务仓库。 */
@@ -145,12 +149,24 @@ public class SystemAuditServiceImpl implements SystemAuditService {
         Map<String, Object> safeSummary = new LinkedHashMap<>();
         SAFE_SUMMARY_KEYS.stream()
                 .filter(summary::containsKey)
-                .forEach(key -> safeSummary.put(key, summary.get(key)));
+                .forEach(key -> safeSummary.put(key, sanitizeSummaryValue(key, summary.get(key))));
         try {
             return OBJECT_MAPPER.writeValueAsString(safeSummary);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("系统审计摘要序列化失败", ex);
         }
+    }
+
+    /** 对 before/after 嵌套状态再次执行字段白名单，阻断敏感键嵌套绕过。 */
+    private Object sanitizeSummaryValue(String key, Object value) {
+        if (!("before".equals(key) || "after".equals(key)) || !(value instanceof Map<?, ?> state)) {
+            return value;
+        }
+        Map<String, Object> safeState = new LinkedHashMap<>();
+        SAFE_STATE_KEYS.stream()
+                .filter(state::containsKey)
+                .forEach(stateKey -> safeState.put(stateKey, state.get(stateKey)));
+        return safeState;
     }
 
     /** 转换完整但不含凭据的系统审计响应。 */

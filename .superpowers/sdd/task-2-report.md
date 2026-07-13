@@ -40,3 +40,21 @@ perl -e 'alarm 60; exec @ARGV' ./mvnw \
 结果：`BUILD SUCCESS`；系统 service `38` 个测试通过，整个 reactor `49` 个测试通过，`0` failures、`0` errors、`0` skipped；耗时 `5.173 s`。
 
 已知输出仅包含 Maven/JDK、Mockito 动态 agent 与 Argon2 JNA 的依赖级弃用/原生访问警告，本次新增源码编译无警告。
+
+## 审查修复追加（2026-07-13）
+
+- 将认证、用户、角色、权限和系统审计 Controller/VO 全部迁入 `controller.admin` / `controller.admin.vo`，真实 MVC 测试验证 22 条路由均为 `/admin/system/**`。
+- 修正当前 Token 注销为 `StpUtil.logoutByTokenValue(StpUtil.getTokenValue())`；真实 Sa-Token 内存 DAO 测试验证只注销当前设备 Token。
+- 新增稳定 PostgreSQL 事务锁 `system.super-admin-guard`；所有可能减少启用超级管理员数量的用户禁用和角色集合替换均先取锁。真实 PostgreSQL 双事务测试验证第二事务在第一事务提交前阻塞。
+- 新增严格 after-commit 执行器。用户禁用和密码重置只注册提交后全部会话注销；回滚不执行，缺少真实事务明确失败，执行异常不吞掉。
+- `SystemUserDisabledEvent` 改为同步结果回填模型；Task 3 监听器必须调用 `reportAffectedTokenCount`，未回填会使禁用事务明确失败。用户禁用审计记录 `affectedTokenCount`。
+- 用户状态、用户角色集合和角色权限集合审计均记录结构化 `before` / `after`；嵌套状态再次执行安全字段白名单，密码、Token 与摘要字段无法通过嵌套键进入审计。
+
+追加验证命令：
+
+```bash
+perl -e 'alarm 60; exec @ARGV' ./mvnw \
+  -pl ai-gateway-modules/ai-gateway-system/ai-gateway-system-service -am test
+```
+
+追加结果：`BUILD SUCCESS`；系统 service `47` 个测试通过，整个 reactor `58` 个测试通过，`0` failures、`0` errors、`0` skipped；耗时 `5.679 s`。

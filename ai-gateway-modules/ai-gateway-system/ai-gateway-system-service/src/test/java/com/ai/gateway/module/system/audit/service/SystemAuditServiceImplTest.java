@@ -1,7 +1,7 @@
 package com.ai.gateway.module.system.audit.service;
 
 import com.ai.gateway.framework.common.exception.ServiceException;
-import com.ai.gateway.module.system.audit.controller.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
 import com.ai.gateway.module.system.audit.dal.dataobject.SystemOperationAuditDO;
 import com.ai.gateway.module.system.auth.support.SystemPasswordService;
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
@@ -55,6 +55,7 @@ class SystemAuditServiceImplTest {
         command.setSummary(Map.of(
                 "displayName", "Alice",
                 "roles", List.of("auditor"),
+                "before", Map.of("enabled", true, "passwordHash", "hidden-hash"),
                 "temporaryPassword", "Secret-8!",
                 "tokenHash", "hash-value"));
 
@@ -63,9 +64,10 @@ class SystemAuditServiceImplTest {
         ArgumentCaptor<SystemOperationAuditDO> captor = ArgumentCaptor.forClass(SystemOperationAuditDO.class);
         verify(repository).insert(captor.capture());
         String summary = captor.getValue().getChangeSummary();
-        assertEquals("{\"displayName\":\"Alice\",\"roles\":[\"auditor\"]}", summary);
+        assertEquals("{\"displayName\":\"Alice\",\"roles\":[\"auditor\"],\"before\":{\"enabled\":true}}", summary);
         assertFalse(summary.contains("Secret-8!"));
         assertFalse(summary.contains("hash-value"));
+        assertFalse(summary.contains("hidden-hash"));
     }
 
     /** 清空审计必须验证超级管理员当前密码。 */

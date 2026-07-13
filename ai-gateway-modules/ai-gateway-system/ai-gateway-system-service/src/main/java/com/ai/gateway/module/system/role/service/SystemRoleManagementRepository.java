@@ -6,7 +6,7 @@ import com.ai.gateway.module.system.permission.dal.mapper.SystemPermissionMapper
 import com.ai.gateway.module.system.permission.dal.mapper.SystemRolePermissionMapper;
 import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import com.ai.gateway.module.system.role.dal.mapper.SystemRoleMapper;
-import com.ai.gateway.module.system.role.controller.vo.SystemRolePageReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRolePageReqVO;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserRoleMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -86,6 +86,11 @@ public class SystemRoleManagementRepository {
     /** 查询权限实体集合。 */
     public List<SystemPermissionDO> findPermissions(List<Long> permissionIds) {
         return permissionMapper.selectByIds(permissionIds);
+    }
+
+    /** 查询角色当前完整权限集合，供变更前审计快照使用。 */
+    public List<SystemPermissionDO> findPermissionsByRoleId(Long roleId) {
+        return findPermissions(findPermissionIds(roleId));
     }
 
     /** 判断操作者是否拥有指定角色。 */

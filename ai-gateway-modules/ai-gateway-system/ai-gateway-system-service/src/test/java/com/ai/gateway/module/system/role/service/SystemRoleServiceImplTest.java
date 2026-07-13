@@ -2,10 +2,11 @@ package com.ai.gateway.module.system.role.service;
 
 import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.system.audit.service.SystemAuditService;
+import com.ai.gateway.module.system.audit.service.SystemAuditCommand;
 import com.ai.gateway.module.system.permission.dal.dataobject.SystemPermissionDO;
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleCreateReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleSyncPermissionsReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleCreateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleSyncPermissionsReqVO;
 import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -122,6 +124,7 @@ class SystemRoleServiceImplTest {
     @Test
     void syncPermissions_shouldAdvanceVersionBeforeReplacingSet() {
         when(repository.findRole(2L)).thenReturn(role(2L, 4));
+        when(repository.findPermissionsByRoleId(2L)).thenReturn(List.of(permission(4L, "system:user:create")));
         when(repository.findPermissions(List.of(5L))).thenReturn(List.of(permission(5L, "system:user:read")));
         when(repository.operatorHasRole(7L, "super_admin")).thenReturn(false);
         when(authorizationQueryService.getPermissionCodes(7L)).thenReturn(List.of("system:user:read"));
@@ -131,6 +134,12 @@ class SystemRoleServiceImplTest {
         roleService.syncPermissions(7L, req);
 
         verify(repository).replacePermissions(2L, List.of(5L));
+        ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(Map.of("permissions", List.of("system:user:create")),
+                captor.getValue().getSummary().get("before"));
+        assertEquals(Map.of("permissions", List.of("system:user:read")),
+                captor.getValue().getSummary().get("after"));
     }
 
     /** 创建角色权限同步请求。 */

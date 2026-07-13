@@ -7,7 +7,7 @@ import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserRoleDO;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserMapper;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserRoleMapper;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserPageReqVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -79,6 +79,11 @@ public class SystemUserManagementRepository {
         return roleMapper.selectByIds(roleIds);
     }
 
+    /** 查询用户当前完整角色集合，供授权变更前快照使用。 */
+    public List<SystemRoleDO> findRolesByUserId(Long userId) {
+        return findRoles(findRoleIds(userId));
+    }
+
     /** 判断用户是否拥有角色。 */
     public boolean hasRole(Long userId, String normalizedCode) {
         return roleMapper.existsUserRole(userId, normalizedCode);
@@ -87,6 +92,11 @@ public class SystemUserManagementRepository {
     /** 统计启用且拥有指定角色的用户数。 */
     public long countEnabledUsersWithRole(String normalizedCode) {
         return roleMapper.countEnabledUsersByRoleCode(normalizedCode);
+    }
+
+    /** 获取超级管理员保底事务锁。 */
+    public void acquireSuperAdminGuardLock() {
+        userMapper.acquireSuperAdminGuardLock();
     }
 
     /**
@@ -103,13 +113,10 @@ public class SystemUserManagementRepository {
     }
 
     /** 同步发布用户禁用事件，监听异常沿调用栈抛出并触发事务回滚。 */
-    public void publishUserDisabled(Long userId) {
-        eventPublisher.publishEvent(new SystemUserDisabledEvent(userId, null));
-    }
-
-    /** 携带操作者发布禁用事件。 */
-    public void publishUserDisabled(Long userId, Long operatorUserId) {
-        eventPublisher.publishEvent(new SystemUserDisabledEvent(userId, operatorUserId));
+    public long publishUserDisabled(Long userId, Long operatorUserId) {
+        SystemUserDisabledEvent event = new SystemUserDisabledEvent(userId, operatorUserId);
+        eventPublisher.publishEvent(event);
+        return event.affectedTokenCount();
     }
 
     /** 构造单条用户角色关系供集合替换事务批次使用。 */

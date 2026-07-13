@@ -1,6 +1,6 @@
 package com.ai.gateway.module.system.permission.service;
 
-import com.ai.gateway.module.system.permission.controller.vo.SystemPermissionRespVO;
+import com.ai.gateway.module.system.permission.controller.admin.vo.SystemPermissionRespVO;
 import com.ai.gateway.module.system.permission.dal.dataobject.SystemPermissionDO;
 import com.ai.gateway.module.system.permission.dal.mapper.SystemPermissionMapper;
 import lombok.RequiredArgsConstructor;

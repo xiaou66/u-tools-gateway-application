@@ -27,7 +27,7 @@ public class SaTokenSystemAuthSessionManager implements SystemAuthSessionManager
     /** 当前退出只影响当前客户端 Token。 */
     @Override
     public void logoutCurrentToken() {
-        StpUtil.logout(StpUtil.getTokenValue());
+        StpUtil.logoutByTokenValue(StpUtil.getTokenValue());
     }
 
     /** 强制下线场景注销目标账号的全部控制台 Token。 */

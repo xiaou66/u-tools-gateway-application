@@ -1,6 +1,6 @@
 package com.ai.gateway.module.system.audit.service;
 
-import com.ai.gateway.module.system.audit.controller.vo.SystemAuditPageReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditPageReqVO;
 import com.ai.gateway.module.system.audit.dal.dataobject.SystemOperationAuditDO;
 import com.ai.gateway.module.system.audit.dal.mapper.SystemOperationAuditMapper;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;

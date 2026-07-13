@@ -13,12 +13,12 @@ import com.ai.gateway.module.system.audit.service.SystemAuditService;
 import com.ai.gateway.module.system.audit.service.SystemAuditValues;
 import com.ai.gateway.module.system.permission.dal.dataobject.SystemPermissionDO;
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleCreateReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRolePageReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleRespVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleSyncPermissionsReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleUpdateReqVO;
-import com.ai.gateway.module.system.role.controller.vo.SystemRoleUpdateStatusReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleCreateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRolePageReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleRespVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleSyncPermissionsReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateStatusReqVO;
 import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -145,6 +145,7 @@ public class SystemRoleServiceImpl implements SystemRoleService {
         if (!role.getAuthorizationVersion().equals(req.getAuthorizationVersion())) {
             throw exception(AUTHORIZATION_CONFLICT);
         }
+        List<SystemPermissionDO> beforePermissions = repository.findPermissionsByRoleId(req.getId());
         List<SystemPermissionDO> permissions = validatePermissions(req.getPermissionIds());
         validateGrantSubset(operatorId, permissions);
         if (!repository.advanceAuthorizationVersion(req.getId(), req.getAuthorizationVersion())) {
@@ -152,8 +153,9 @@ public class SystemRoleServiceImpl implements SystemRoleService {
         }
         repository.replacePermissions(req.getId(), req.getPermissionIds());
         recordRoleChange(SystemAuditEventTypes.ROLE_PERMISSIONS_CHANGED, operatorId,
-                new RoleAuditTarget(role, Map.of("permissions",
-                        permissions.stream().map(SystemPermissionDO::getCode).toList())));
+                new RoleAuditTarget(role, Map.of(
+                        "before", Map.of("permissions", permissionCodes(beforePermissions)),
+                        "after", Map.of("permissions", permissionCodes(permissions)))));
     }
 
     /** 非超级管理员只能授予其当前实时拥有的权限子集。 */
@@ -226,6 +228,11 @@ public class SystemRoleServiceImpl implements SystemRoleService {
         command.setResultStatus(SystemAuditValues.RESULT_SUCCESS);
         command.setSummary(target.summary());
         auditService.record(command);
+    }
+
+    /** 提取稳定权限码供角色权限变更前后快照使用。 */
+    private List<String> permissionCodes(List<SystemPermissionDO> permissions) {
+        return permissions.stream().map(SystemPermissionDO::getCode).toList();
     }
 
     /** 角色审计目标及其结构化安全摘要。 */

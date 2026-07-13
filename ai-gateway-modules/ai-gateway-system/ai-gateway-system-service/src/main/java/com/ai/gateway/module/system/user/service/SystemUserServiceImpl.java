@@ -14,14 +14,15 @@ import com.ai.gateway.module.system.audit.service.SystemAuditValues;
 import com.ai.gateway.module.system.auth.support.SystemAuthSessionManager;
 import com.ai.gateway.module.system.auth.support.SystemPasswordService;
 import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserAssignRolesReqVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserCreateReqVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserCreateRespVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserPageReqVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserRespVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserUpdateReqVO;
-import com.ai.gateway.module.system.user.controller.vo.SystemUserUpdateStatusReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateStatusReqVO;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
+import com.ai.gateway.module.system.user.support.SystemAfterCommitExecutor;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -52,11 +53,19 @@ public class SystemUserServiceImpl implements SystemUserService {
     private final SystemAuthSessionManager sessionManager;
     /** 系统审计服务。 */
     private SystemAuditService auditService;
+    /** 数据库提交后副作用执行器。 */
+    private SystemAfterCommitExecutor afterCommitExecutor;
 
     /** 注入必需系统审计服务。 */
     @org.springframework.beans.factory.annotation.Autowired
     public void setAuditService(SystemAuditService auditService) {
         this.auditService = auditService;
+    }
+
+    /** 注入必需的提交后副作用执行器。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setAfterCommitExecutor(SystemAfterCommitExecutor afterCommitExecutor) {
+        this.afterCommitExecutor = afterCommitExecutor;
     }
 
     /** 查询用户分页并回填角色集合。 */
@@ -114,20 +123,27 @@ public class SystemUserServiceImpl implements SystemUserService {
         if (operatorId.equals(req.getId()) && !req.getEnabled()) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "不能通过管理接口禁用自己");
         }
+        if (!req.getEnabled()) {
+            repository.acquireSuperAdminGuardLock();
+        }
         SystemUserDO user = requireUser(req.getId());
+        boolean beforeEnabled = user.getEnabled();
         validateSuperAdminStatusOperator(operatorId, user, req.getEnabled());
         protectLastSuperAdmin(user, req.getEnabled());
         user.setEnabled(req.getEnabled());
         user.setUpdaterId(operatorId);
         repository.updateUser(user);
-        recordUserChange(SystemAuditEventTypes.USER_STATUS_CHANGED, operatorId,
-                new UserAuditTarget(user, Map.of("enabled", user.getEnabled())));
         if (!req.getEnabled()) {
-            repository.publishUserDisabled(req.getId(), operatorId);
-            sessionManager.logoutAllTokens(req.getId());
+            long affectedTokenCount = repository.publishUserDisabled(req.getId(), operatorId);
+            recordUserChange(SystemAuditEventTypes.USER_STATUS_CHANGED, operatorId,
+                    new UserAuditTarget(user, statusSummary(beforeEnabled, user.getEnabled(), affectedTokenCount)));
+            afterCommitExecutor.execute(() -> sessionManager.logoutAllTokens(req.getId()));
             recordUserChange(SystemAuditEventTypes.FORCED_LOGOUT, operatorId,
                     new UserAuditTarget(user, Map.of()));
+            return;
         }
+        recordUserChange(SystemAuditEventTypes.USER_STATUS_CHANGED, operatorId,
+                new UserAuditTarget(user, statusSummary(beforeEnabled, user.getEnabled(), null)));
     }
 
     /** 重置密码不发布禁用事件，不影响 MCP Token，只注销控制台会话。 */
@@ -143,7 +159,7 @@ public class SystemUserServiceImpl implements SystemUserService {
         user.setForcePasswordChange(true);
         user.setUpdaterId(operatorId);
         repository.updateUser(user);
-        sessionManager.logoutAllTokens(targetId);
+        afterCommitExecutor.execute(() -> sessionManager.logoutAllTokens(targetId));
         recordUserChange(SystemAuditEventTypes.USER_PASSWORD_RESET, operatorId,
                 new UserAuditTarget(user, Map.of()));
         recordUserChange(SystemAuditEventTypes.FORCED_LOGOUT, operatorId,
@@ -158,8 +174,10 @@ public class SystemUserServiceImpl implements SystemUserService {
         if (operatorId.equals(req.getId())) {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "不能通过管理接口修改自己的角色");
         }
+        repository.acquireSuperAdminGuardLock();
         SystemUserDO target = requireUser(req.getId());
         validateExpectedVersion(target, req.getAuthorizationVersion());
+        List<SystemRoleDO> beforeRoles = repository.findRolesByUserId(req.getId());
         List<SystemRoleDO> roles = validateRolesExist(req.getRoleIds());
         boolean targetSuperAdmin = roles.stream().anyMatch(this::isSuperAdmin);
         SuperAdminChange superAdminChange = new SuperAdminChange(
@@ -169,7 +187,9 @@ public class SystemUserServiceImpl implements SystemUserService {
             throw exception(AUTHORIZATION_CONFLICT);
         }
         repository.replaceUserRoles(req.getId(), req.getRoleIds());
-        UserAuditTarget auditTarget = new UserAuditTarget(target, Map.of("roles", roleCodes(roles)));
+        UserAuditTarget auditTarget = new UserAuditTarget(target, Map.of(
+                "before", Map.of("roles", roleCodes(beforeRoles)),
+                "after", Map.of("roles", roleCodes(roles))));
         recordUserChange(SystemAuditEventTypes.USER_ROLES_CHANGED, operatorId, auditTarget);
         if (superAdminChange.changed()) {
             recordUserChange(SystemAuditEventTypes.SUPER_ADMIN_CHANGED, operatorId, auditTarget);
@@ -322,6 +342,17 @@ public class SystemUserServiceImpl implements SystemUserService {
     /** 提取稳定角色编码供审计解释授权来源。 */
     private List<String> roleCodes(List<SystemRoleDO> roles) {
         return roles.stream().map(SystemRoleDO::getCode).toList();
+    }
+
+    /** 构造用户状态变更的安全前后快照和 MCP Token 影响数量。 */
+    private Map<String, Object> statusSummary(boolean before, boolean after, Long affectedTokenCount) {
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("before", Map.of("enabled", before));
+        summary.put("after", Map.of("enabled", after));
+        if (affectedTokenCount != null) {
+            summary.put("affectedTokenCount", affectedTokenCount);
+        }
+        return summary;
     }
 
     /** 用户审计目标及结构化安全摘要。 */

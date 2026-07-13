@@ -14,6 +14,12 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface SystemUserMapper extends BaseMapper<SystemUserDO> {
     /**
+     * 获取超级管理员保底规则专用事务锁，序列化所有可能减少启用超管数量的操作。
+     */
+    @Select("SELECT pg_advisory_xact_lock(hashtext('ai-gateway'), hashtext('system.super-admin-guard'))")
+    void acquireSuperAdminGuardLock();
+
+    /**
      * 原子推进用户授权版本，旧版本不匹配时不修改任何记录。
      */
     @Update("""
