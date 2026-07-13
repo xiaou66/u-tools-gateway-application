@@ -70,6 +70,25 @@ class SystemAuditServiceImplTest {
         assertFalse(summary.contains("hidden-hash"));
     }
 
+    /** 角色资料前后态中的职责描述属于安全字段，必须完整进入审计证据。 */
+    @Test
+    void record_shouldPersistRoleDescriptionInBeforeAndAfterState() {
+        SystemAuditCommand command = new SystemAuditCommand();
+        command.setEventType(SystemAuditEventTypes.ROLE_UPDATED);
+        command.setResultStatus("SUCCESS");
+        command.setSummary(Map.of(
+                "before", Map.of("displayName", "旧角色", "description", "旧描述"),
+                "after", Map.of("displayName", "新角色", "description", "新描述")));
+
+        auditService.record(command);
+
+        ArgumentCaptor<SystemOperationAuditDO> captor = ArgumentCaptor.forClass(SystemOperationAuditDO.class);
+        verify(repository).insert(captor.capture());
+        assertEquals("{\"before\":{\"displayName\":\"旧角色\",\"description\":\"旧描述\"},"
+                        + "\"after\":{\"displayName\":\"新角色\",\"description\":\"新描述\"}}",
+                captor.getValue().getChangeSummary());
+    }
+
     /** 清空审计必须验证超级管理员当前密码。 */
     @Test
     void clear_shouldRejectWrongCurrentPassword() {

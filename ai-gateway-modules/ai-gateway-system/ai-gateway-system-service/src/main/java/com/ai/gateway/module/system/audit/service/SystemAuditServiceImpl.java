@@ -42,7 +42,7 @@ public class SystemAuditServiceImpl implements SystemAuditService {
             "affectedTokenCount", "failedCategory", "clearedCount");
     /** 变更前后状态允许出现的业务字段。 */
     private static final List<String> SAFE_STATE_KEYS = List.of(
-            "displayName", "enabled", "roles", "permissions");
+            "displayName", "description", "enabled", "roles", "permissions");
     /** Jackson 结构化序列化器，配置固定后可安全并发复用。 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     /** 审计事务仓库。 */
@@ -59,7 +59,7 @@ public class SystemAuditServiceImpl implements SystemAuditService {
         repository.insert(toDataObject(command));
     }
 
-    /** 登录失败外层会抛出 401，独立事务保证失败证据不会随外层回滚。 */
+    /** 独立事务保证失败事件或提交后副作用证据不受调用方事务状态影响。 */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void recordIndependent(SystemAuditCommand command) {

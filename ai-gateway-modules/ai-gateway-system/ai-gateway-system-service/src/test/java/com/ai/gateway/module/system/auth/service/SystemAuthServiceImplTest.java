@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -123,7 +124,7 @@ class SystemAuthServiceImplTest {
         verify(userRepository).update(captor.capture());
         assertEquals("new-hash", captor.getValue().getPasswordHash());
         assertFalse(captor.getValue().getForcePasswordChange());
-        verify(sessionManager).logoutOtherTokens(7L);
+        verifyNoInteractions(sessionManager);
     }
 
     /**

@@ -101,12 +101,15 @@ public class SystemRoleServiceImpl implements SystemRoleService {
     @Transactional(rollbackFor = Exception.class)
     public void updateRole(Long operatorId, SystemRoleUpdateReqVO req) {
         SystemRoleDO role = requireCustomRole(req.getId());
+        Map<String, Object> before = profileState(role.getName(), role.getDescription());
         role.setName(req.getName());
         role.setDescription(req.getDescription());
         role.setUpdaterId(operatorId);
         repository.updateRole(role);
         recordRoleChange(SystemAuditEventTypes.ROLE_UPDATED, operatorId,
-                new RoleAuditTarget(role, Map.of("displayName", role.getName())));
+                new RoleAuditTarget(role, Map.of(
+                        "before", before,
+                        "after", profileState(role.getName(), role.getDescription()))));
     }
 
     /** 内置角色状态固定，不允许通过管理接口停用。 */
@@ -114,11 +117,14 @@ public class SystemRoleServiceImpl implements SystemRoleService {
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long operatorId, SystemRoleUpdateStatusReqVO req) {
         SystemRoleDO role = requireCustomRole(req.getId());
+        boolean beforeEnabled = role.getEnabled();
         role.setEnabled(req.getEnabled());
         role.setUpdaterId(operatorId);
         repository.updateRole(role);
         recordRoleChange(SystemAuditEventTypes.ROLE_STATUS_CHANGED, operatorId,
-                new RoleAuditTarget(role, Map.of("enabled", role.getEnabled())));
+                new RoleAuditTarget(role, Map.of(
+                        "before", Map.of("enabled", beforeEnabled),
+                        "after", Map.of("enabled", role.getEnabled()))));
     }
 
     /** 仅删除已禁用且无关联用户的自定义角色。 */
@@ -228,6 +234,14 @@ public class SystemRoleServiceImpl implements SystemRoleService {
         command.setResultStatus(SystemAuditValues.RESULT_SUCCESS);
         command.setSummary(target.summary());
         auditService.record(command);
+    }
+
+    /** 构造允许空描述的角色资料审计状态，避免可选字段导致审计中断。 */
+    private Map<String, Object> profileState(String displayName, String description) {
+        Map<String, Object> state = new java.util.LinkedHashMap<>();
+        state.put("displayName", displayName);
+        state.put("description", description);
+        return state;
     }
 
     /** 提取稳定权限码供角色权限变更前后快照使用。 */

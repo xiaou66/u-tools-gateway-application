@@ -10,6 +10,7 @@ import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateStatusReqVO;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import com.ai.gateway.module.system.user.support.SystemAfterCommitExecutor;
@@ -25,12 +26,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -94,6 +96,24 @@ class SystemUserServiceImplTest {
         verify(repository).replaceUserRoles(9L, List.of());
     }
 
+    /** 用户资料审计必须同时保留修改前后的安全展示名称。 */
+    @Test
+    void updateUser_shouldRecordDisplayNameBeforeAndAfter() {
+        SystemUserDO target = user(8L, true, 2);
+        target.setDisplayName("旧名称");
+        when(repository.findUser(8L)).thenReturn(target);
+        SystemUserUpdateReqVO req = new SystemUserUpdateReqVO();
+        req.setId(8L);
+        req.setDisplayName("新名称");
+
+        userService.updateUser(7L, req);
+
+        ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(Map.of("displayName", "旧名称"), captor.getValue().getSummary().get("before"));
+        assertEquals(Map.of("displayName", "新名称"), captor.getValue().getSummary().get("after"));
+    }
+
     /** 管理员不得通过管理接口禁用自己。 */
     @Test
     void updateStatus_shouldRejectSelfDisable() {
@@ -147,7 +167,7 @@ class SystemUserServiceImplTest {
         verify(repository, never()).updateUser(any());
     }
 
-    /** 禁用普通用户应同步发布事件并注销其全部控制台会话。 */
+    /** 禁用普通用户应在提交后先注销全部会话，再独立记录成功审计。 */
     @Test
     void updateStatus_shouldPublishDisabledEventAndLogoutAllTokens() {
         SystemUserDO target = user(8L, true, 2);
@@ -162,12 +182,18 @@ class SystemUserServiceImplTest {
 
         verify(repository).publishUserDisabled(8L, 7L);
         verify(sessionManager, never()).logoutAllTokens(8L);
+        verify(auditService, never()).recordIndependent(any());
         ArgumentCaptor<Runnable> actionCaptor = ArgumentCaptor.forClass(Runnable.class);
         verify(afterCommitExecutor).execute(actionCaptor.capture());
         actionCaptor.getValue().run();
-        verify(sessionManager).logoutAllTokens(8L);
+        InOrder forcedLogoutOrder = inOrder(sessionManager, auditService);
+        forcedLogoutOrder.verify(sessionManager).logoutAllTokens(8L);
+        ArgumentCaptor<SystemAuditCommand> forcedLogoutCaptor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        forcedLogoutOrder.verify(auditService).recordIndependent(forcedLogoutCaptor.capture());
+        assertEquals(SystemAuditEventTypes.FORCED_LOGOUT, forcedLogoutCaptor.getValue().getEventType());
+        assertEquals("SUCCESS", forcedLogoutCaptor.getValue().getResultStatus());
         ArgumentCaptor<SystemAuditCommand> auditCaptor = ArgumentCaptor.forClass(SystemAuditCommand.class);
-        verify(auditService, times(2)).record(auditCaptor.capture());
+        verify(auditService).record(auditCaptor.capture());
         SystemAuditCommand statusAudit = auditCaptor.getAllValues().stream()
                 .filter(item -> SystemAuditEventTypes.USER_STATUS_CHANGED.equals(item.getEventType()))
                 .findFirst().orElseThrow();
@@ -176,21 +202,29 @@ class SystemUserServiceImplTest {
         assertEquals(5L, statusAudit.getSummary().get("affectedTokenCount"));
     }
 
-    /** 重置密码只在事务提交后注销全部会话。 */
+    /** 重置密码的提交后注销失败必须独立记录失败审计并重新抛出原异常。 */
     @Test
-    void resetPassword_shouldScheduleLogoutAfterCommit() {
+    void resetPassword_shouldAuditAndRethrowLogoutFailureAfterCommit() {
         SystemUserDO target = user(8L, true, 2);
         when(repository.findUser(8L)).thenReturn(target);
         when(passwordService.generateTemporaryPassword()).thenReturn("Temporary-8!");
         when(passwordService.encode("Temporary-8!")).thenReturn("new-hash");
+        IllegalStateException logoutError = new IllegalStateException("session backend unavailable");
+        doThrow(logoutError).when(sessionManager).logoutAllTokens(8L);
 
         userService.resetPassword(7L, 8L);
 
         verify(sessionManager, never()).logoutAllTokens(8L);
+        verify(auditService, never()).recordIndependent(any());
         ArgumentCaptor<Runnable> actionCaptor = ArgumentCaptor.forClass(Runnable.class);
         verify(afterCommitExecutor).execute(actionCaptor.capture());
-        actionCaptor.getValue().run();
-        verify(sessionManager).logoutAllTokens(8L);
+        RuntimeException thrown = assertThrows(RuntimeException.class, actionCaptor.getValue()::run);
+        assertSame(logoutError, thrown);
+        ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        verify(auditService).recordIndependent(captor.capture());
+        assertEquals(SystemAuditEventTypes.FORCED_LOGOUT, captor.getValue().getEventType());
+        assertEquals("FAILURE", captor.getValue().getResultStatus());
+        assertEquals("SESSION_LOGOUT_FAILED", captor.getValue().getErrorSummary());
     }
 
     /** 旧授权版本必须整体拒绝，不能先删除一部分关系。 */

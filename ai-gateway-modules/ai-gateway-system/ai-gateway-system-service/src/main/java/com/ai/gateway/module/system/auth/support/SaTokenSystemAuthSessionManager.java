@@ -36,17 +36,6 @@ public class SaTokenSystemAuthSessionManager implements SystemAuthSessionManager
         StpUtil.logout(userId);
     }
 
-    /**
-     * Sa-Token 不提供直接排除当前 Token 的账号注销，逐个注销其他 Token 可保留当前改密流程。
-     */
-    @Override
-    public void logoutOtherTokens(Long userId) {
-        String currentToken = StpUtil.getTokenValue();
-        StpUtil.getStpLogic().getTokenValueListByLoginId(userId).stream()
-                .filter(token -> !token.equals(currentToken))
-                .forEach(token -> StpUtil.logoutByTokenValue(token));
-    }
-
     /** 返回 Sa-Token 当前登录用户主键。 */
     @Override
     public Long currentUserId() {

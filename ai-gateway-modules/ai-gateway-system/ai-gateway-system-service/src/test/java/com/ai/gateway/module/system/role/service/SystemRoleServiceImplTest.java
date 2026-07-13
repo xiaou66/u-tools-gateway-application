@@ -7,6 +7,8 @@ import com.ai.gateway.module.system.permission.dal.dataobject.SystemPermissionDO
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
 import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleCreateReqVO;
 import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleSyncPermissionsReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateReqVO;
+import com.ai.gateway.module.system.role.controller.admin.vo.SystemRoleUpdateStatusReqVO;
 import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +65,45 @@ class SystemRoleServiceImplTest {
         assertEquals("Ops_Admin", captor.getValue().getCode());
         assertEquals("ops_admin", captor.getValue().getNormalizedCode());
         assertEquals(0, captor.getValue().getAuthorizationVersion());
+    }
+
+    /** 角色资料审计必须保留名称和描述的安全前后快照。 */
+    @Test
+    void updateRole_shouldRecordProfileBeforeAndAfter() {
+        SystemRoleDO role = role(2L, 0);
+        role.setName("旧角色名");
+        role.setDescription("旧描述");
+        when(repository.findRole(2L)).thenReturn(role);
+        SystemRoleUpdateReqVO req = new SystemRoleUpdateReqVO();
+        req.setId(2L);
+        req.setName("新角色名");
+        req.setDescription("新描述");
+
+        roleService.updateRole(7L, req);
+
+        ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(Map.of("displayName", "旧角色名", "description", "旧描述"),
+                captor.getValue().getSummary().get("before"));
+        assertEquals(Map.of("displayName", "新角色名", "description", "新描述"),
+                captor.getValue().getSummary().get("after"));
+    }
+
+    /** 角色状态审计必须明确记录启用状态的变化边界。 */
+    @Test
+    void updateStatus_shouldRecordEnabledBeforeAndAfter() {
+        SystemRoleDO role = role(2L, 0);
+        when(repository.findRole(2L)).thenReturn(role);
+        SystemRoleUpdateStatusReqVO req = new SystemRoleUpdateStatusReqVO();
+        req.setId(2L);
+        req.setEnabled(false);
+
+        roleService.updateStatus(7L, req);
+
+        ArgumentCaptor<SystemAuditCommand> captor = ArgumentCaptor.forClass(SystemAuditCommand.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(Map.of("enabled", true), captor.getValue().getSummary().get("before"));
+        assertEquals(Map.of("enabled", false), captor.getValue().getSummary().get("after"));
     }
 
     /** 内置角色不允许删除。 */

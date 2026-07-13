@@ -107,11 +107,14 @@ public class SystemUserServiceImpl implements SystemUserService {
     @Transactional(rollbackFor = Exception.class)
     public void updateUser(Long operatorId, SystemUserUpdateReqVO req) {
         SystemUserDO user = requireUser(req.getId());
+        String beforeDisplayName = user.getDisplayName();
         user.setDisplayName(req.getDisplayName());
         user.setUpdaterId(operatorId);
         repository.updateUser(user);
         recordUserChange(SystemAuditEventTypes.USER_UPDATED, operatorId,
-                new UserAuditTarget(user, Map.of("displayName", user.getDisplayName())));
+                new UserAuditTarget(user, Map.of(
+                        "before", Map.of("displayName", beforeDisplayName),
+                        "after", Map.of("displayName", user.getDisplayName()))));
     }
 
     /**
@@ -137,9 +140,7 @@ public class SystemUserServiceImpl implements SystemUserService {
             long affectedTokenCount = repository.publishUserDisabled(req.getId(), operatorId);
             recordUserChange(SystemAuditEventTypes.USER_STATUS_CHANGED, operatorId,
                     new UserAuditTarget(user, statusSummary(beforeEnabled, user.getEnabled(), affectedTokenCount)));
-            afterCommitExecutor.execute(() -> sessionManager.logoutAllTokens(req.getId()));
-            recordUserChange(SystemAuditEventTypes.FORCED_LOGOUT, operatorId,
-                    new UserAuditTarget(user, Map.of()));
+            scheduleForcedLogout(new ForcedLogoutTarget(req.getId(), operatorId, user.getUsername()));
             return;
         }
         recordUserChange(SystemAuditEventTypes.USER_STATUS_CHANGED, operatorId,
@@ -159,10 +160,8 @@ public class SystemUserServiceImpl implements SystemUserService {
         user.setForcePasswordChange(true);
         user.setUpdaterId(operatorId);
         repository.updateUser(user);
-        afterCommitExecutor.execute(() -> sessionManager.logoutAllTokens(targetId));
+        scheduleForcedLogout(new ForcedLogoutTarget(targetId, operatorId, user.getUsername()));
         recordUserChange(SystemAuditEventTypes.USER_PASSWORD_RESET, operatorId,
-                new UserAuditTarget(user, Map.of()));
-        recordUserChange(SystemAuditEventTypes.FORCED_LOGOUT, operatorId,
                 new UserAuditTarget(user, Map.of()));
         return temporaryPasswordResponse(targetId, temporaryPassword);
     }
@@ -339,6 +338,47 @@ public class SystemUserServiceImpl implements SystemUserService {
         auditService.record(command);
     }
 
+    /** 注册提交后强制下线，避免主事务回滚时提前失效已登录会话。 */
+    private void scheduleForcedLogout(ForcedLogoutTarget target) {
+        afterCommitExecutor.execute(() -> executeForcedLogout(target));
+    }
+
+    /** 注销成功或失败后以独立事务落审计，失败必须保留原始异常语义。 */
+    private void executeForcedLogout(ForcedLogoutTarget target) {
+        try {
+            sessionManager.logoutAllTokens(target.userId());
+        } catch (RuntimeException logoutError) {
+            recordForcedLogoutFailure(target, logoutError);
+            throw logoutError;
+        }
+        auditService.recordIndependent(forcedLogoutCommand(target, SystemAuditValues.RESULT_SUCCESS, null));
+    }
+
+    /** 失败审计自身异常作为 suppressed 保留，不能覆盖会话注销的根因。 */
+    private void recordForcedLogoutFailure(ForcedLogoutTarget target, RuntimeException logoutError) {
+        try {
+            auditService.recordIndependent(forcedLogoutCommand(
+                    target, SystemAuditValues.RESULT_FAILURE, "SESSION_LOGOUT_FAILED"));
+        } catch (RuntimeException auditError) {
+            logoutError.addSuppressed(auditError);
+        }
+    }
+
+    /** 构造不包含凭据与底层异常信息的强制下线审计命令。 */
+    private SystemAuditCommand forcedLogoutCommand(ForcedLogoutTarget target, String resultStatus,
+                                                    String errorSummary) {
+        SystemAuditCommand command = new SystemAuditCommand();
+        command.setEventType(SystemAuditEventTypes.FORCED_LOGOUT);
+        command.setOperatorUserId(target.operatorId());
+        command.setTargetType(SystemAuditValues.TARGET_USER);
+        command.setTargetId(target.userId());
+        command.setTargetDisplaySnapshot(target.username());
+        command.setResultStatus(resultStatus);
+        command.setSummary(Map.of());
+        command.setErrorSummary(errorSummary);
+        return command;
+    }
+
     /** 提取稳定角色编码供审计解释授权来源。 */
     private List<String> roleCodes(List<SystemRoleDO> roles) {
         return roles.stream().map(SystemRoleDO::getCode).toList();
@@ -357,6 +397,10 @@ public class SystemUserServiceImpl implements SystemUserService {
 
     /** 用户审计目标及结构化安全摘要。 */
     private record UserAuditTarget(SystemUserDO user, Map<String, Object> summary) {
+    }
+
+    /** 提交后强制下线所需的稳定目标快照。 */
+    private record ForcedLogoutTarget(Long userId, Long operatorId, String username) {
     }
 
     /** 超级管理员角色变化上下文，避免高风险校验依赖松散布尔参数。 */

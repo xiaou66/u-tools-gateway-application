@@ -107,7 +107,6 @@ public class SystemAuthServiceImpl implements SystemAuthService {
         user.setPasswordHash(passwordService.encode(req.getNewPassword()));
         user.setForcePasswordChange(false);
         userRepository.update(user);
-        sessionManager.logoutOtherTokens(userId);
     }
 
     /** 根据内部身份状态返回安全审计分类，成功时返回 null。 */

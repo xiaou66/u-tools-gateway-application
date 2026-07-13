@@ -24,13 +24,6 @@ public interface SystemAuthSessionManager {
     void logoutAllTokens(Long userId);
 
     /**
-     * 修改本人密码后仅保留当前 Token。
-     *
-     * @param userId 用户 ID
-     */
-    void logoutOtherTokens(Long userId);
-
-    /**
      * 获取当前用户 ID。
      *
      * @return 当前用户 ID

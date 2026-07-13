@@ -58,3 +58,26 @@ perl -e 'alarm 60; exec @ARGV' ./mvnw \
 ```
 
 追加结果：`BUILD SUCCESS`；系统 service `47` 个测试通过，整个 reactor `58` 个测试通过，`0` failures、`0` errors、`0` skipped；耗时 `5.679 s`。
+
+## 第二轮审查修复追加（2026-07-13）
+
+- 强制下线改为完整的 after-commit 流程：事务提交后先真实执行 `logoutAllTokens`，成功后通过 `REQUIRES_NEW` 独立事务记录 `FORCED_LOGOUT SUCCESS`；注销失败则独立记录 `FAILURE` 与稳定分类 `SESSION_LOGOUT_FAILED`，随后重新抛出原异常。主事务不再预写成功审计，既有 rollback 测试验证回滚不会执行提交后动作。
+- 用户资料、角色资料和角色状态审计补齐结构化 `before` / `after`。角色描述加入嵌套安全白名单，并通过最终持久化 JSON 测试确认不会被过滤。
+- 个人修改密码只更新密码摘要与首次改密标记，不再操作任何其他设备会话；删除无调用方的 `logoutOtherTokens` 会话端口与 Sa-Token 实现。
+- 登录密码、当前密码、新密码和一次性临时密码 VO 字段统一添加 `@ToString.Exclude`，新增字符串化契约测试防止日志与调试输出泄露明文。
+
+### 第二轮 TDD 证据
+
+- 首轮定向 RED：28 个测试中 11 个按预期失败，分别命中其他设备注销、主事务强制下线审计、缺失资料前后态和明文 `toString()`。
+- 首轮定向 GREEN：28/28 通过。
+- 审计落库边界 RED：角色描述被嵌套白名单过滤，期望 JSON 与实际 JSON 不一致。
+- 审计落库边界 GREEN：加入安全字段后 1/1 通过。
+
+### 第二轮验证
+
+```bash
+perl -e 'alarm 60; exec @ARGV' ./mvnw \
+  -pl ai-gateway-modules/ai-gateway-system/ai-gateway-system-service -am test
+```
+
+结果：`BUILD SUCCESS`；系统 service `56` 个测试通过，整个 reactor `67` 个测试通过，`0` failures、`0` errors、`0` skipped；最终复验耗时 `7.153 s`。最大生产文件 413 行，低于 1000 行限制；新增方法最多 3 个位置参数；`git diff --check` 无格式错误。

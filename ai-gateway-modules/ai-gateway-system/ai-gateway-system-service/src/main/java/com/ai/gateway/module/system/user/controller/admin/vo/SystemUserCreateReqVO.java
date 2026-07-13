@@ -3,6 +3,7 @@ package com.ai.gateway.module.system.user.controller.admin.vo;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.ToString;
 
 import java.util.List;
 
@@ -24,5 +25,6 @@ public class SystemUserCreateReqVO {
     @NotNull(message = "角色集合不能为空")
     private List<Long> roleIds;
     /** 创建时授予超级管理员角色所需的当前操作者密码。 */
+    @ToString.Exclude
     private String currentPassword;
 }
