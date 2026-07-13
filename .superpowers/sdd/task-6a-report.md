@@ -107,3 +107,38 @@ flowchart TD
 ## Concerns
 
 无阻塞项。全量测试中的 6 个跳过项是仓库既有、必须由显式开关和外部基础设施触发的公网/协议冒烟；本任务新增 HTTP 主验收没有跳过或条件放宽。
+
+## 审查修复追加
+
+### 验收断言加固
+
+- `MockMvc` 关闭失败时完整请求/响应打印；`assertBusinessCode` 的失败消息只报告 `CommonResult.code` 语义，不再附带可能含控制台 Token、临时密码或 MCP Token 的 HTTP body。
+- 明文、Token 哈希和密码摘要字段断言只报告命中的字段名，不输出原响应；失败改密的摘要一致性使用布尔比较，避免 JUnit expected/actual 展开摘要值。
+- `CommonResult.code` 和 MCP JSON-RPC `error.code` 均先验证字段存在、非 `null`、JSON 整数且在 Java 整数范围内，再比较期望值，缺失字段不能默认转换为成功码 `0`。
+- 主链在管理员成功改密前增加一次错误当前密码的真实 HTTP 请求，验证 `code=400`，并比较前后密码摘要、`force_password_change` 与 `PASSWORD_CHANGED` 审计数量，证明失败路径没有部分更新。
+- 最终系统审计 HTTP 响应按 `PASSWORD_CHANGED + targetId` 精确断言：引导管理员和普通用户各恰好一条成功改密审计，而非只校验事件集合存在。
+
+本轮没有修改生产代码。加固后的主验收首次运行即通过，没有制造 RED。
+
+### 用户禁用回滚证据
+
+主 HTTP 黑盒没有新增测试故障注入。主链中的 JDBC 查询仅用于证明用户与 MCP Token 的同事务提交终态、数据库 Token 哈希边界和持久化审计脱敏；所有授权允许、拒绝、权限即时生效和 Token 失效仍通过真实 HTTP 断言。
+
+事务失败回滚由既有 `SystemUserDisabledTransactionIntegrationTest.listenerFailureShouldRollbackUserAndTokenChanges` 提供：该用例在嵌入式 PostgreSQL 与生产 Service、Mapper、事件监听器和事务中，让后置同步监听器抛错，并验证用户状态、全部 MCP Token 状态及审计整体回滚。本轮已与主验收同次定向运行，不依赖历史结果。
+
+### README 精确化
+
+首位管理员说明已按生产 initializer 的真实顺序拆分：已有任意用户时立即跳过且不读取引导配置；空库但配置全部缺失或部分缺失时不创建账号、应用继续启动；空库且配置完整时，密码长度非法、包含完整用户名或缺少内置 `super_admin` 角色会使事务回滚并导致启动失败。
+
+### 审查后验证
+
+| 验证项 | 结果 | 耗时 |
+| --- | --- | --- |
+| `SystemIdentityHttpAcceptanceTest` | 1 项，0 失败，0 错误，0 跳过 | 4.479 秒 |
+| `SystemUserDisabledTransactionIntegrationTest` | 4 项，0 失败，0 错误，0 跳过；包含监听器失败回滚 | 1.254 秒 |
+| 双定向 Maven 命令 | `BUILD SUCCESS` | Maven 6.851 秒，wall 7.88 秒 |
+| `./mvnw test`，60 秒硬超时 | 共 232 项，0 失败，0 错误；6 个既有显式外部冒烟按开关跳过，`BUILD SUCCESS` | Maven 17.489 秒，wall 18.20 秒 |
+| `./mvnw -pl ai-gateway-application -am package -DskipTests` | `BUILD SUCCESS` | Maven 0.964 秒，wall 1.68 秒 |
+| `git diff --check` | 无输出 | 通过 |
+
+审查后测试文件为 490 行；新增/修改方法仍不超过 150 行，位置参数不超过 3 个，嵌套不超过 3 层。

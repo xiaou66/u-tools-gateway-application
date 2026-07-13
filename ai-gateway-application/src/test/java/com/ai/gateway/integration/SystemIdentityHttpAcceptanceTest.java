@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
@@ -53,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                         + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,"
                         + "org.redisson.spring.starter.RedissonAutoConfigurationV2"
         })
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE, printOnlyOnFailure = false)
 class SystemIdentityHttpAcceptanceTest {
     /** 引导管理员用户名，密码不得包含该完整值。 */
     private static final String ADMIN_USERNAME = "acceptance.admin";
@@ -67,6 +68,8 @@ class SystemIdentityHttpAcceptanceTest {
     private static final String USERNAME = "acceptance.reader";
     /** 普通用户首次改密后的密码。 */
     private static final String USER_PASSWORD = "Reader#7043";
+    /** 验证错误当前密码不会产生部分改密结果的测试值。 */
+    private static final String WRONG_CURRENT_PASSWORD = "Wrong#8156";
     /** 控制台 Sa-Token 请求头。 */
     private static final String CONSOLE_TOKEN_HEADER = "token";
     /** MCP 标准认证请求头。 */
@@ -120,6 +123,7 @@ class SystemIdentityHttpAcceptanceTest {
         assertBootstrapAdminCreatedFromEmptyUserTable();
         Session admin = login(ADMIN_USERNAME, ADMIN_TEMPORARY_PASSWORD, true);
         assertBusinessCode(get("/admin/system/permissions/list"), admin.token(), 403);
+        assertRejectedPasswordChangeIsAtomic(admin, ADMIN_PASSWORD);
         changePassword(admin.token(), ADMIN_TEMPORARY_PASSWORD, ADMIN_PASSWORD);
 
         PermissionIds permissions = loadPermissionIds(admin.token());
@@ -150,7 +154,7 @@ class SystemIdentityHttpAcceptanceTest {
         assertBusinessCode(get("/admin/system/users/page?pageNo=1&pageSize=10"), ordinary.token(), 401);
         assertMcpTokenRejected(mcpToken.plainToken());
         assertAuditEvidenceAndSensitiveDataBoundary(
-                new ConsoleTokens(admin.token(), ordinary.token()), user, mcpToken);
+                new AcceptanceSessions(admin, ordinary), user, mcpToken);
     }
 
     /** 验证 Flyway 后的空用户表只创建一名绑定 super_admin 的引导用户。 */
@@ -172,14 +176,42 @@ class SystemIdentityHttpAcceptanceTest {
         assertEquals(mustChangePassword, data.path("mustChangePassword").asBoolean());
         String token = data.path("token").asText();
         assertFalse(token.isBlank());
-        return new Session(token);
+        Long userId = requiredLong(data.path("user"), "id", "登录用户");
+        return new Session(userId, token);
     }
 
     /** 通过真实自助接口完成首次改密。 */
     private void changePassword(String token, String currentPassword, String newPassword) throws Exception {
-        assertBusinessCode(put("/admin/system/auth/change-password")
+        assertBusinessCode(changePasswordRequest(currentPassword, newPassword), token, 0);
+    }
+
+    /** 错误当前密码必须失败，且密码状态与改密审计数量保持不变。 */
+    private void assertRejectedPasswordChangeIsAtomic(Session session, String newPassword) throws Exception {
+        PasswordState before = passwordState(session.userId());
+        assertBusinessCode(changePasswordRequest(WRONG_CURRENT_PASSWORD, newPassword), session.token(), 400);
+        PasswordState after = passwordState(session.userId());
+        assertTrue(before.passwordHash().equals(after.passwordHash()), "失败改密不得改变密码摘要");
+        assertEquals(before.forcePasswordChange(), after.forcePasswordChange(), "失败改密不得改变强制改密状态");
+        assertEquals(before.auditCount(), after.auditCount(), "失败改密不得写入成功审计");
+    }
+
+    /** 构造真实个人改密 HTTP 请求，调用方决定期望业务码。 */
+    private MockHttpServletRequestBuilder changePasswordRequest(String currentPassword, String newPassword)
+            throws Exception {
+        return put("/admin/system/auth/change-password")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("currentPassword", currentPassword, "newPassword", newPassword))), token, 0);
+                .content(json(Map.of("currentPassword", currentPassword, "newPassword", newPassword)));
+    }
+
+    /** 查询密码摘要、强制改密标记和成功改密审计数量的原子状态。 */
+    private PasswordState passwordState(Long userId) {
+        String passwordHash = jdbc.queryForObject(
+                "SELECT password_hash FROM \"system_user\" WHERE id = ?", String.class, userId);
+        Boolean forcePasswordChange = jdbc.queryForObject(
+                "SELECT force_password_change FROM \"system_user\" WHERE id = ?", Boolean.class, userId);
+        Integer auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM system_operation_audit "
+                        + "WHERE event_type = 'PASSWORD_CHANGED' AND target_id = ?", Integer.class, userId);
+        return new PasswordState(passwordHash, forcePasswordChange, auditCount);
     }
 
     /** 从生产权限目录响应读取主链使用的固定权限主键。 */
@@ -255,7 +287,8 @@ class SystemIdentityHttpAcceptanceTest {
         String body = mockMvc.perform(get("/mcp/acceptance")
                         .header(AUTHORIZATION_HEADER, "Bearer " + plainToken))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEquals(0, objectMapper.readTree(body).path("code").asInt());
+        int actualCode = requiredInteger(objectMapper.readTree(body), "code", "MCP 探针 CommonResult");
+        assertEquals(0, actualCode, "MCP 探针 CommonResult.code 与预期不符");
     }
 
     /** 通过真实后台状态接口禁用普通用户。 */
@@ -281,19 +314,26 @@ class SystemIdentityHttpAcceptanceTest {
         JsonNode response = objectMapper.readTree(mockMvc.perform(get("/mcp/acceptance")
                         .header(AUTHORIZATION_HEADER, "Bearer " + plainToken))
                 .andExpect(status().isUnauthorized()).andReturn().getResponse().getContentAsString());
-        assertEquals(-32001, response.path("error").path("code").asInt());
+        JsonNode error = response.get("error");
+        assertNotNull(error, "MCP JSON-RPC error 字段缺失");
+        int actualCode = requiredInteger(error, "code", "MCP JSON-RPC error");
+        assertEquals(-32001, actualCode, "MCP JSON-RPC error.code 与预期不符");
     }
 
     /** 验证主链审计齐全，并且响应及持久化审计均不含任何本轮敏感值。 */
     private void assertAuditEvidenceAndSensitiveDataBoundary(
-            ConsoleTokens tokens, CreatedUser user, CreatedMcpToken mcpToken) throws Exception {
+            AcceptanceSessions sessions, CreatedUser user, CreatedMcpToken mcpToken) throws Exception {
         String response = perform(
-                get("/admin/system/audit-logs/page?pageNo=1&pageSize=100"), tokens.admin());
+                get("/admin/system/audit-logs/page?pageNo=1&pageSize=100"), sessions.admin().token());
         JsonNode records = objectMapper.readTree(response).path("data").path("list");
         Set<String> eventTypes = new HashSet<>();
         records.forEach(record -> eventTypes.add(record.path("eventType").asText()));
         assertTrue(eventTypes.containsAll(Set.of("LOGIN_SUCCEEDED", "PASSWORD_CHANGED", "USER_CREATED",
                 "ROLE_CREATED", "ROLE_PERMISSIONS_CHANGED", "USER_ROLES_CHANGED", "USER_STATUS_CHANGED")));
+        assertEquals(1, auditEventCount(records, "PASSWORD_CHANGED", sessions.admin().userId()),
+                "管理员成功改密审计必须恰好一条");
+        assertEquals(1, auditEventCount(records, "PASSWORD_CHANGED", sessions.user().userId()),
+                "普通用户成功改密审计必须恰好一条");
 
         String tokenHash = jdbc.queryForObject(
                 "SELECT token_hash FROM ai_mcp_access_token WHERE id = ?", String.class, mcpToken.id());
@@ -302,8 +342,21 @@ class SystemIdentityHttpAcceptanceTest {
                         + "FROM system_operation_audit", String.class));
         assertNoSensitiveValue(response, user.temporaryPassword(), mcpToken.plainToken(), tokenHash);
         assertNoSensitiveValue(persistedAudit, ADMIN_TEMPORARY_PASSWORD, ADMIN_PASSWORD, USER_PASSWORD,
-                user.temporaryPassword(), mcpToken.plainToken(), tokenHash, tokens.admin(), tokens.user());
+                user.temporaryPassword(), mcpToken.plainToken(), tokenHash,
+                sessions.admin().token(), sessions.user().token());
         assertSensitiveFieldsAbsent(response);
+    }
+
+    /** 按事件码和目标用户精确统计 HTTP 审计查询结果。 */
+    private long auditEventCount(JsonNode records, String eventType, Long targetId) {
+        long count = 0;
+        for (JsonNode record : records) {
+            if (eventType.equals(record.path("eventType").asText())
+                    && targetId.equals(record.path("targetId").asLong())) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** 运行管理端请求并断言 HTTP 200 与指定 CommonResult 业务码。 */
@@ -311,8 +364,29 @@ class SystemIdentityHttpAcceptanceTest {
             throws Exception {
         String body = perform(request, token);
         JsonNode response = objectMapper.readTree(body);
-        assertEquals(expectedCode, response.path("code").asInt(), body);
+        int actualCode = requiredInteger(response, "code", "CommonResult");
+        assertEquals(expectedCode, actualCode, "CommonResult.code 与预期不符");
         return response.path("data");
+    }
+
+    /** 要求指定 JSON 字段存在、非空、为整数且可安全转换为 int。 */
+    private int requiredInteger(JsonNode object, String fieldName, String context) {
+        JsonNode value = object.get(fieldName);
+        assertNotNull(value, context + "." + fieldName + " 字段缺失");
+        assertFalse(value.isNull(), context + "." + fieldName + " 不能为 null");
+        assertTrue(value.isIntegralNumber(), context + "." + fieldName + " 必须为整型");
+        assertTrue(value.canConvertToInt(), context + "." + fieldName + " 超出 int 范围");
+        return value.intValue();
+    }
+
+    /** 要求指定 JSON 字段存在、非空、为整数且可安全转换为 long。 */
+    private Long requiredLong(JsonNode object, String fieldName, String context) {
+        JsonNode value = object.get(fieldName);
+        assertNotNull(value, context + "." + fieldName + " 字段缺失");
+        assertFalse(value.isNull(), context + "." + fieldName + " 不能为 null");
+        assertTrue(value.isIntegralNumber(), context + "." + fieldName + " 必须为整型");
+        assertTrue(value.canConvertToLong(), context + "." + fieldName + " 超出 long 范围");
+        return value.longValue();
     }
 
     /** 执行管理或应用 HTTP 请求，所有业务结果均要求 HTTP 状态为 200。 */
@@ -341,9 +415,9 @@ class SystemIdentityHttpAcceptanceTest {
 
     /** 响应对象模型不允许出现凭据字段名。 */
     private void assertSensitiveFieldsAbsent(String response) {
-        assertFalse(response.contains("plainToken"), response);
-        assertFalse(response.contains("tokenHash"), response);
-        assertFalse(response.contains("passwordHash"), response);
+        assertFalse(response.contains("plainToken"), "响应不得包含 plainToken 字段");
+        assertFalse(response.contains("tokenHash"), "响应不得包含 tokenHash 字段");
+        assertFalse(response.contains("passwordHash"), "响应不得包含 passwordHash 字段");
     }
 
     /** 审计文本不得包含任何非空敏感值。 */
@@ -387,7 +461,7 @@ class SystemIdentityHttpAcceptanceTest {
     }
 
     /** 控制台登录态。 */
-    private record Session(String token) {
+    private record Session(Long userId, String token) {
     }
 
     /** 普通用户创建结果，临时密码只在当前测试实例内存中保存。 */
@@ -406,7 +480,11 @@ class SystemIdentityHttpAcceptanceTest {
     private record RolePermissionChange(Long roleId, int version, List<Long> permissionIds) {
     }
 
-    /** 主链创建的两个独立控制台 Token，仅用于验证审计不回显。 */
-    private record ConsoleTokens(String admin, String user) {
+    /** 主链创建的两个独立控制台会话，用于精确审计和敏感值验证。 */
+    private record AcceptanceSessions(Session admin, Session user) {
+    }
+
+    /** 密码相关持久化状态，用于证明失败改密没有部分提交。 */
+    private record PasswordState(String passwordHash, Boolean forcePasswordChange, Integer auditCount) {
     }
 }
