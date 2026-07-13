@@ -1,6 +1,7 @@
 package com.ai.gateway.module.ai.mcp.token.controller.app;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.ai.gateway.starter.web.auth.SystemAuthenticationAccessPolicy;
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTokenReqVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
@@ -27,6 +28,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AppAiMcpAccessTokenController {
     private final AiMcpAccessTokenService tokenService;
+    /** 自有 Token 仍要求用户启用且已完成首次改密。 */
+    private final SystemAuthenticationAccessPolicy accessPolicy;
 
     /**
      * 查询当前用户自己的 Token 元数据。
@@ -64,6 +67,8 @@ public class AppAiMcpAccessTokenController {
 
     private Long currentUserId() {
         StpUtil.checkLogin();
-        return StpUtil.getLoginIdAsLong();
+        Long userId = StpUtil.getLoginIdAsLong();
+        accessPolicy.checkAccess(userId, "/app/ai/mcp-tokens");
+        return userId;
     }
 }

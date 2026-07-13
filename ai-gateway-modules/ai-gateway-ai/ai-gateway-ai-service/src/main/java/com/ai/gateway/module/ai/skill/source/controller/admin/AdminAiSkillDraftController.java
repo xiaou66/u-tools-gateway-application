@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.skill.source.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminCreateSkillDraftReqVO;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminDeleteSkillDraftFileReqVO;
@@ -29,12 +33,14 @@ public class AdminAiSkillDraftController {
 
     /** 创建或复用自建 Skill 草稿。 */
     @PostMapping("/create")
+    @SaCheckPermission(AI_SKILL_EDIT)
     public CommonResult<Long> create(@Valid @RequestBody AdminCreateSkillDraftReqVO req) {
         return CommonResult.success(draftService.createDraft(req));
     }
 
     /** 新增或修改草稿文件。 */
     @PutMapping("/files/upsert")
+    @SaCheckPermission(AI_SKILL_EDIT)
     public CommonResult<Boolean> upsertFile(@Valid @RequestBody AdminUpsertSkillDraftFileReqVO req) {
         draftService.upsertDraftFile(req);
         return CommonResult.success(true);
@@ -42,6 +48,7 @@ public class AdminAiSkillDraftController {
 
     /** 标记删除草稿文件。 */
     @DeleteMapping("/files/delete")
+    @SaCheckPermission(AI_SKILL_EDIT)
     public CommonResult<Boolean> deleteFile(@Valid @RequestBody AdminDeleteSkillDraftFileReqVO req) {
         draftService.deleteDraftFile(req);
         return CommonResult.success(true);
@@ -49,6 +56,7 @@ public class AdminAiSkillDraftController {
 
     /** 发布草稿并切换运行态快照。 */
     @PostMapping("/publish")
+    @SaCheckPermission(AI_SKILL_PUBLISH)
     public CommonResult<Long> publish(@NotNull(message = "草稿 ID 不能为空") @RequestParam("draftId") Long draftId) {
         return CommonResult.success(draftService.publishDraft(draftId));
     }

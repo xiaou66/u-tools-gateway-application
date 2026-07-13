@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.audit.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditPageReqVO;
@@ -26,6 +30,7 @@ public class AdminAiMcpAuditController {
      * 按组合条件分页查询审计摘要。
      */
     @GetMapping("/page")
+    @SaCheckPermission(AI_AUDIT_READ)
     public CommonResult<PageResult<AdminAiMcpAuditRespVO>> page(@Valid AdminAiMcpAuditPageReqVO req) {
         return CommonResult.success(auditQueryService.page(req));
     }
@@ -34,6 +39,7 @@ public class AdminAiMcpAuditController {
      * 查询单条审计详情。
      */
     @GetMapping("/get")
+    @SaCheckPermission(AI_AUDIT_READ)
     public CommonResult<AdminAiMcpAuditRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(auditQueryService.get(id));
     }

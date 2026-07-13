@@ -5,6 +5,7 @@ import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.DailyT
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.McpServerSummaryRow;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.RecentAuditRow;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.ResourceSummaryRow;
+import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.UserSummaryRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -19,6 +20,9 @@ public interface AiDashboardQueryMapper {
 
     /** 查询各资源有效数与总数。 */
     List<ResourceSummaryRow> selectResourceSummaries(@Param("now") LocalDateTime now);
+
+    /** 查询启用用户数与用户总数。 */
+    UserSummaryRow selectUserSummary();
 
     /** 查询滚动时间窗口内的调用统计。 */
     CallSummaryRow selectCallSummary(@Param("since") LocalDateTime since);

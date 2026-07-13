@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.dashboard.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.dashboard.controller.admin.vo.AdminAiDashboardOverviewRespVO;
 import com.ai.gateway.module.ai.dashboard.service.AiDashboardService;
@@ -22,6 +26,7 @@ public class AdminAiDashboardController {
      * 获取当前 Gateway 运行概览。
      */
     @GetMapping("/overview")
+    @SaCheckPermission(AI_DASHBOARD_READ)
     public CommonResult<AdminAiDashboardOverviewRespVO> overview() {
         return CommonResult.success(dashboardService.getOverview());
     }

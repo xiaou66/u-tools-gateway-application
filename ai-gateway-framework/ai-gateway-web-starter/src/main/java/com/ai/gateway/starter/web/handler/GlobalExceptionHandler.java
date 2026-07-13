@@ -2,6 +2,7 @@ package com.ai.gateway.starter.web.handler;
 
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.exception.NotRoleException;
 import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.framework.common.pojo.CommonResult;
@@ -53,6 +54,10 @@ public class GlobalExceptionHandler {
 
         if (ex instanceof NotPermissionException e) {
             return handleNotPermissionException(e, response);
+        }
+
+        if (ex instanceof NotRoleException e) {
+            return handleNotRoleException(e, response);
         }
 
         if (ex instanceof MissingServletRequestParameterException e) {
@@ -216,6 +221,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotPermissionException.class)
     @ResponseBody
     public CommonResult<Object> handleNotPermissionException(Exception e, HttpServletResponse response) {
+        return CommonResult.error(GlobalErrorCodeConstants.FORBIDDEN);
+    }
+
+    /** 角色校验失败与权限校验失败使用相同的业务禁止访问语义。 */
+    @ExceptionHandler(NotRoleException.class)
+    @ResponseBody
+    public CommonResult<Object> handleNotRoleException(Exception e, HttpServletResponse response) {
         return CommonResult.error(GlobalErrorCodeConstants.FORBIDDEN);
     }
 

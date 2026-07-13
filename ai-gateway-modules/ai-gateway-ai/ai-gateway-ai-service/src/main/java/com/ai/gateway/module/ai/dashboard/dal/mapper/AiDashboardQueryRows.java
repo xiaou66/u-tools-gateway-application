@@ -24,6 +24,15 @@ public final class AiDashboardQueryRows {
         private Long total;
     }
 
+    /** 系统用户规模投影。 */
+    @Data
+    public static class UserSummaryRow {
+        /** 启用用户数。 */
+        private Long enabled;
+        /** 用户总数。 */
+        private Long total;
+    }
+
     /** 最近 24 小时调用统计投影。 */
     @Data
     public static class CallSummaryRow {

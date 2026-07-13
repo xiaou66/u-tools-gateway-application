@@ -1,6 +1,7 @@
 package com.ai.gateway.module.system.auth.support;
 
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
+import com.ai.gateway.starter.web.auth.SystemAuthenticationAccessPolicy;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.e
  */
 @Component
 @RequiredArgsConstructor
-public class SystemRestrictedAccessPolicy {
+public class SystemRestrictedAccessPolicy implements SystemAuthenticationAccessPolicy {
     /** 允许受限登录态访问的精确认证路径，覆盖公共前缀处理前后两种调用位置。 */
     private static final Set<String> RESTRICTED_ALLOWED_PATHS = Set.of(
             "/system/auth/me", "/system/auth/change-password", "/system/auth/logout",
@@ -32,6 +33,7 @@ public class SystemRestrictedAccessPolicy {
      * @param userId 当前用户 ID
      * @param requestPath 当前请求路径
      */
+    @Override
     public void checkAccess(Long userId, String requestPath) {
         SystemUserDO user = userMapper.selectById(userId);
         if (user == null || !Boolean.TRUE.equals(user.getEnabled())) {

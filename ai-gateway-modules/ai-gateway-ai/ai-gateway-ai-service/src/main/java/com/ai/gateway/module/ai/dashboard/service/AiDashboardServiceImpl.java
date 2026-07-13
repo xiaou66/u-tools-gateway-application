@@ -12,6 +12,7 @@ import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.DailyT
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.McpServerSummaryRow;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.RecentAuditRow;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.ResourceSummaryRow;
+import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.UserSummaryRow;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -53,6 +54,7 @@ public class AiDashboardServiceImpl implements AiDashboardService {
 
         AdminAiDashboardOverviewRespVO result = new AdminAiDashboardOverviewRespVO();
         result.setResources(dashboardQueryMapper.selectResourceSummaries(now).stream().map(this::toResource).toList());
+        result.setUsers(toUserSummary(dashboardQueryMapper.selectUserSummary()));
         result.setCallSummary(toCallSummary(dashboardQueryMapper.selectCallSummary(since)));
         result.setDailyTrend(fillDailyTrend(firstDate, dashboardQueryMapper.selectDailyTrend(trendStart, trendEnd)));
         result.setRecentCalls(dashboardQueryMapper.selectRecentCalls(since, RECENT_LIMIT).stream().map(this::toRecent).toList());
@@ -103,6 +105,14 @@ public class AiDashboardServiceImpl implements AiDashboardService {
         result.setType(row.getType());
         result.setAvailable(value(row.getAvailable()));
         result.setTotal(value(row.getTotal()));
+        return result;
+    }
+
+    /** 转换用户规模，空聚合结果按零处理。 */
+    private AdminAiDashboardOverviewRespVO.UserSummary toUserSummary(UserSummaryRow row) {
+        AdminAiDashboardOverviewRespVO.UserSummary result = new AdminAiDashboardOverviewRespVO.UserSummary();
+        result.setEnabled(value(row == null ? null : row.getEnabled()));
+        result.setTotal(value(row == null ? null : row.getTotal()));
         return result;
     }
 

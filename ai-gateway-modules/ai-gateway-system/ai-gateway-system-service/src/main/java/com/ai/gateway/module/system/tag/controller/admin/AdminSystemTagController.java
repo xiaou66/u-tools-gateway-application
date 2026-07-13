@@ -1,5 +1,10 @@
 package com.ai.gateway.module.system.tag.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.system.tag.controller.admin.vo.AdminSystemTagListReqVO;
 import com.ai.gateway.module.system.tag.controller.admin.vo.AdminSystemTagRespVO;
@@ -28,6 +33,8 @@ public class AdminSystemTagController {
      * @return 标签列表
      */
     @GetMapping("/list")
+    @SaCheckPermission(value = {AI_PROJECT_READ, AI_SCENARIO_READ, AI_SKILL_READ,
+            AI_CAPABILITY_READ, AI_MCP_SERVER_READ}, mode = SaMode.OR)
     public CommonResult<List<AdminSystemTagRespVO>> list(@Valid AdminSystemTagListReqVO req) {
         return CommonResult.success(tagService.listByPurpose(req.getPurpose()));
     }

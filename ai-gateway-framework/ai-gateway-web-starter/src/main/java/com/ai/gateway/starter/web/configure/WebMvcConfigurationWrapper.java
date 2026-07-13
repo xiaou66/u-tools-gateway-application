@@ -2,6 +2,8 @@ package com.ai.gateway.starter.web.configure;
 
 import com.ai.gateway.starter.web.ConditionalOnWeb;
 import com.ai.gateway.starter.web.auth.DevTestSaTokenAutoLoginInterceptor;
+import com.ai.gateway.starter.web.auth.SystemAuthenticationInterceptor;
+import cn.dev33.satoken.interceptor.SaInterceptor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -31,7 +33,8 @@ public class WebMvcConfigurationWrapper {
      */
     @Bean("defaultMvcConfigure")
     public WebMvcConfigurer defaultMvcConfigure(WebProperties webProperties,
-                                                ObjectProvider<DevTestSaTokenAutoLoginInterceptor> testTokenInterceptor) {
+                                                ObjectProvider<DevTestSaTokenAutoLoginInterceptor> testTokenInterceptor,
+                                                ObjectProvider<SystemAuthenticationInterceptor> authenticationInterceptor) {
         return new WebMvcConfigurer() {
             @Override
             public void addInterceptors(InterceptorRegistry registry) {
@@ -39,6 +42,13 @@ public class WebMvcConfigurationWrapper {
                         registry.addInterceptor(interceptor)
                                 .addPathPatterns("/**")
                                 .order(Ordered.HIGHEST_PRECEDENCE));
+                authenticationInterceptor.ifAvailable(interceptor ->
+                        registry.addInterceptor(interceptor)
+                                .addPathPatterns("/admin/**")
+                                .order(Ordered.HIGHEST_PRECEDENCE + 1));
+                registry.addInterceptor(new SaInterceptor())
+                        .addPathPatterns("/**")
+                        .order(Ordered.HIGHEST_PRECEDENCE + 2);
             }
 
             /**

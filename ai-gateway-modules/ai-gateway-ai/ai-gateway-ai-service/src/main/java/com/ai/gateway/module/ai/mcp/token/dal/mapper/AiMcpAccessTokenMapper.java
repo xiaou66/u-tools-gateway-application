@@ -2,7 +2,10 @@ package com.ai.gateway.module.ai.mcp.token.dal.mapper;
 
 import com.ai.gateway.module.ai.mcp.token.dal.dataobject.AiMcpAccessTokenDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.ai.gateway.framework.common.emums.CommonStatusEnum;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
@@ -33,6 +36,23 @@ public interface AiMcpAccessTokenMapper extends BaseMapper<AiMcpAccessTokenDO> {
     default List<AiMcpAccessTokenDO> selectByUserId(Long userId) {
         return selectList(new LambdaQueryWrapper<AiMcpAccessTokenDO>()
                 .eq(AiMcpAccessTokenDO::getUserId, userId)
+                .orderByDesc(AiMcpAccessTokenDO::getId));
+    }
+
+    /** 单条语句禁用用户全部有效 Token，返回数据库实际影响行数。 */
+    default int disableEnabledByUserId(Long userId) {
+        return update(null, new LambdaUpdateWrapper<AiMcpAccessTokenDO>()
+                .eq(AiMcpAccessTokenDO::getUserId, userId)
+                .eq(AiMcpAccessTokenDO::getStatus, CommonStatusEnum.ENABLE.getStatus())
+                .set(AiMcpAccessTokenDO::getStatus, CommonStatusEnum.DISABLE.getStatus()));
+    }
+
+    /** 按用户与状态筛选全局 Token 元数据分页。 */
+    default Page<AiMcpAccessTokenDO> selectAdminPage(Page<AiMcpAccessTokenDO> page,
+                                                     Long userId, Integer status) {
+        return selectPage(page, new LambdaQueryWrapper<AiMcpAccessTokenDO>()
+                .eq(userId != null, AiMcpAccessTokenDO::getUserId, userId)
+                .eq(status != null, AiMcpAccessTokenDO::getStatus, status)
                 .orderByDesc(AiMcpAccessTokenDO::getId));
     }
 }

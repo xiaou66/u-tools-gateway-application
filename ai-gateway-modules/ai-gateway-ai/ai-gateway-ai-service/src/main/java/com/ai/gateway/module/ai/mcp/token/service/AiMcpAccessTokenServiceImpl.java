@@ -2,6 +2,9 @@ package com.ai.gateway.module.ai.mcp.token.service;
 
 import com.ai.gateway.framework.common.emums.CommonStatusEnum;
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
+import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.mcp.token.controller.admin.vo.AdminAiMcpTokenPageReqVO;
+import com.ai.gateway.module.ai.mcp.token.controller.admin.vo.AdminAiMcpTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTokenReqVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
@@ -16,6 +19,7 @@ import com.ai.gateway.module.ai.scenario.dal.mapper.AiScenarioMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -78,6 +82,33 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
     @Transactional(rollbackFor = Exception.class)
     public void disableToken(Long userId, Long tokenId) {
         AiMcpAccessTokenDO token = validateOwnedToken(userId, tokenId);
+        token.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        tokenMapper.updateById(token);
+    }
+
+    /** 用户禁用事件在同一事务内批量撤销机器凭据。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public long disableAllByUserId(Long userId) {
+        return tokenMapper.disableEnabledByUserId(userId);
+    }
+
+    /** 全局分页仅转换到不含凭据字段的专用响应类型。 */
+    @Override
+    public PageResult<AdminAiMcpTokenRespVO> pageAll(AdminAiMcpTokenPageReqVO req) {
+        Page<AiMcpAccessTokenDO> page = tokenMapper.selectAdminPage(
+                new Page<>(req.getPageNo(), req.getPageSize()), req.getUserId(), req.getStatus());
+        return new PageResult<>(page.getRecords().stream().map(this::adminTokenResp).toList(), page.getTotal());
+    }
+
+    /** 全局禁用要求目标真实存在，避免静默报告成功。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void disableAny(Long tokenId) {
+        AiMcpAccessTokenDO token = tokenMapper.selectById(tokenId);
+        if (token == null) {
+            throw exception(GlobalErrorCodeConstants.NOT_FOUND, "MCP Token 不存在");
+        }
         token.setStatus(CommonStatusEnum.DISABLE.getStatus());
         tokenMapper.updateById(token);
     }
@@ -217,6 +248,22 @@ public class AiMcpAccessTokenServiceImpl implements AiMcpAccessTokenService {
         resp.setCreateTime(token.getCreateTime());
         resp.setLastUsedTime(token.getLastUsedTime());
         resp.setLastUsedIp(token.getLastUsedIp());
+        return resp;
+    }
+
+    /** 转换全局管理元数据，响应类型不定义明文和哈希字段。 */
+    private AdminAiMcpTokenRespVO adminTokenResp(AiMcpAccessTokenDO token) {
+        AdminAiMcpTokenRespVO resp = new AdminAiMcpTokenRespVO();
+        resp.setId(token.getId());
+        resp.setUserId(token.getUserId());
+        resp.setName(token.getName());
+        resp.setProjectId(token.getProjectId());
+        resp.setScenarioId(token.getScenarioId());
+        resp.setStatus(token.getStatus());
+        resp.setExpiresAt(token.getExpiresAt());
+        resp.setLastUsedTime(token.getLastUsedTime());
+        resp.setLastUsedIp(token.getLastUsedIp());
+        resp.setCreateTime(token.getCreateTime());
         return resp;
     }
 }

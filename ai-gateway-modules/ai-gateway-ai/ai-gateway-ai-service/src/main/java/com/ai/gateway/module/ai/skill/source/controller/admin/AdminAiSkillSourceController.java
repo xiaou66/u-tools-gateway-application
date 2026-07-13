@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.skill.source.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminApplySkillSourceUpdateReqVO;
 import com.ai.gateway.module.ai.skill.source.controller.admin.vo.AdminImportGithubSkillSourceReqVO;
@@ -27,36 +31,42 @@ public class AdminAiSkillSourceController {
 
     /** 导入公开 GitHub Skill Source。 */
     @PostMapping("/import-github")
+    @SaCheckPermission(AI_SKILL_IMPORT)
     public CommonResult<Long> importGithub(@Valid @RequestBody AdminImportGithubSkillSourceReqVO req) {
         return CommonResult.success(importService.importGithubSource(req));
     }
 
     /** 获取 Skill Source 详情。 */
     @GetMapping("/get")
+    @SaCheckPermission(AI_SKILL_READ)
     public CommonResult<AdminSkillSourceRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(importService.getSource(id));
     }
 
     /** 查询 Skill Source 列表。 */
     @GetMapping("/list")
+    @SaCheckPermission(AI_SKILL_READ)
     public CommonResult<List<AdminSkillSourceRespVO>> list() {
         return CommonResult.success(importService.listSources());
     }
 
     /** 查询 Skill Source 下的 Skill Entry 列表。 */
     @GetMapping("/entries")
+    @SaCheckPermission(AI_SKILL_READ)
     public CommonResult<List<AdminSkillEntryRespVO>> entries(@RequestParam("sourceId") Long sourceId) {
         return CommonResult.success(importService.listEntries(sourceId));
     }
 
     /** 检查 Skill Source 更新。 */
     @PostMapping("/check-update")
+    @SaCheckPermission(AI_SKILL_CHECK_UPDATE)
     public CommonResult<SkillSourceDiff> checkUpdate(@RequestParam("sourceId") Long sourceId) {
         return CommonResult.success(updateService.checkUpdate(sourceId));
     }
 
     /** 应用选中的 Skill Entry 更新。 */
     @PostMapping("/apply-update")
+    @SaCheckPermission(AI_SKILL_APPLY_UPDATE)
     public CommonResult<Boolean> applyUpdate(@Valid @RequestBody AdminApplySkillSourceUpdateReqVO req) {
         updateService.applyUpdate(req);
         return CommonResult.success(true);
@@ -64,6 +74,7 @@ public class AdminAiSkillSourceController {
 
     /** 回退运行态 Skill 到上一版。 */
     @PostMapping("/rollback")
+    @SaCheckPermission(AI_SKILL_ROLLBACK)
     public CommonResult<Boolean> rollback(@Valid @RequestBody AdminRollbackSkillSourceReqVO req) {
         updateService.rollback(req);
         return CommonResult.success(true);

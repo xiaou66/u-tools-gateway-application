@@ -1,5 +1,9 @@
 package com.ai.gateway.module.system.role.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.system.auth.support.SystemAuthSessionManager;
@@ -33,24 +37,28 @@ public class AdminSystemRoleController {
 
     /** 分页查询角色。 */
     @GetMapping("/page")
+    @SaCheckPermission(SYSTEM_ROLE_READ)
     public CommonResult<PageResult<SystemRoleRespVO>> page(@Valid SystemRolePageReqVO req) {
         return CommonResult.success(roleService.pageRoles(req));
     }
 
     /** 查询角色详情。 */
     @GetMapping("/get")
+    @SaCheckPermission(SYSTEM_ROLE_READ)
     public CommonResult<SystemRoleRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(roleService.getRole(id));
     }
 
     /** 创建自定义角色。 */
     @PostMapping("/create")
+    @SaCheckPermission(SYSTEM_ROLE_CREATE)
     public CommonResult<Long> create(@Valid @RequestBody SystemRoleCreateReqVO req) {
         return CommonResult.success(roleService.createRole(sessionManager.currentUserId(), req));
     }
 
     /** 更新角色展示资料。 */
     @PutMapping("/update")
+    @SaCheckPermission(SYSTEM_ROLE_UPDATE)
     public CommonResult<Boolean> update(@Valid @RequestBody SystemRoleUpdateReqVO req) {
         roleService.updateRole(sessionManager.currentUserId(), req);
         return CommonResult.success(true);
@@ -58,6 +66,7 @@ public class AdminSystemRoleController {
 
     /** 更新角色启用状态。 */
     @PutMapping("/update-status")
+    @SaCheckPermission(SYSTEM_ROLE_UPDATE_STATUS)
     public CommonResult<Boolean> updateStatus(@Valid @RequestBody SystemRoleUpdateStatusReqVO req) {
         roleService.updateStatus(sessionManager.currentUserId(), req);
         return CommonResult.success(true);
@@ -65,6 +74,7 @@ public class AdminSystemRoleController {
 
     /** 删除符合约束的自定义角色。 */
     @DeleteMapping("/delete")
+    @SaCheckPermission(SYSTEM_ROLE_DELETE)
     public CommonResult<Boolean> delete(@RequestParam("id") Long id) {
         roleService.deleteRole(sessionManager.currentUserId(), id);
         return CommonResult.success(true);
@@ -72,6 +82,7 @@ public class AdminSystemRoleController {
 
     /** 乐观锁同步角色权限集合。 */
     @PutMapping("/permissions")
+    @SaCheckPermission(SYSTEM_ROLE_ASSIGN_PERMISSION)
     public CommonResult<Boolean> permissions(@Valid @RequestBody SystemRoleSyncPermissionsReqVO req) {
         roleService.syncPermissions(sessionManager.currentUserId(), req);
         return CommonResult.success(true);

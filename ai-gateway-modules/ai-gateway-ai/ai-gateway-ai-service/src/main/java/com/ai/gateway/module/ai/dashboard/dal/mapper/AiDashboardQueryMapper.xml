@@ -34,6 +34,12 @@
         WHERE create_time &gt;= #{since}
     </select>
 
+    <select id="selectUserSummary"
+            resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$UserSummaryRow">
+        SELECT COUNT(*) FILTER (WHERE enabled = TRUE) AS enabled, COUNT(*) AS total
+        FROM system_user
+    </select>
+
     <select id="selectDailyTrend"
             resultType="com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows$DailyTrendRow">
         SELECT CAST(date_trunc('day', create_time) AS date) AS date,

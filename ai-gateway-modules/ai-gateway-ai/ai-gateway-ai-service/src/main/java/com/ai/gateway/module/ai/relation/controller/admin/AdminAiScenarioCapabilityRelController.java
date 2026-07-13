@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.relation.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityBindReqVO;
 import com.ai.gateway.module.ai.relation.controller.admin.vo.AdminAiScenarioCapabilityPriorityReqVO;
@@ -34,6 +38,7 @@ public class AdminAiScenarioCapabilityRelController {
      * @return 已绑定能力关系
      */
     @GetMapping("/list")
+    @SaCheckPermission(AI_SCENARIO_READ)
     public CommonResult<List<AdminAiScenarioCapabilityRelRespVO>> list(@RequestParam("scenarioId") Long scenarioId) {
         return CommonResult.success(relationService.listScenarioCapabilityRels(scenarioId));
     }
@@ -45,6 +50,7 @@ public class AdminAiScenarioCapabilityRelController {
      * @return 是否成功
      */
     @PostMapping("/bind")
+    @SaCheckPermission(AI_SCENARIO_ASSIGN_CAPABILITY)
     public CommonResult<Boolean> bind(@Valid @RequestBody AdminAiScenarioCapabilityBindReqVO req) {
         relationService.bindScenarioCapability(req);
         return CommonResult.success(true);
@@ -60,6 +66,7 @@ public class AdminAiScenarioCapabilityRelController {
      * @return 是否成功
      */
     @PutMapping("/priority")
+    @SaCheckPermission(AI_SCENARIO_ASSIGN_CAPABILITY)
     public CommonResult<Boolean> updatePriority(@Valid @RequestBody AdminAiScenarioCapabilityPriorityReqVO req) {
         relationService.updateScenarioCapabilityPriority(req);
         return CommonResult.success(true);
@@ -73,6 +80,7 @@ public class AdminAiScenarioCapabilityRelController {
      * @return 是否成功
      */
     @DeleteMapping("/unbind")
+    @SaCheckPermission(AI_SCENARIO_ASSIGN_CAPABILITY)
     public CommonResult<Boolean> unbind(@RequestParam("scenarioId") Long scenarioId,
                                         @RequestParam("capabilityId") Long capabilityId) {
         relationService.unbindScenarioCapability(scenarioId, capabilityId);

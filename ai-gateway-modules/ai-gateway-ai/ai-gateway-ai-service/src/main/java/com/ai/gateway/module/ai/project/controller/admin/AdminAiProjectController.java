@@ -1,5 +1,9 @@
 package com.ai.gateway.module.ai.project.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.ai.common.vo.AdminAiUpdateStatusReqVO;
@@ -34,6 +38,7 @@ public class AdminAiProjectController {
      * @return 项目分页结果
      */
     @GetMapping("/page")
+    @SaCheckPermission(AI_PROJECT_READ)
     public CommonResult<PageResult<AdminAiProjectRespVO>> page(@Valid AdminAiProjectPageReqVO req) {
         return CommonResult.success(projectService.pageProjects(req));
     }
@@ -45,6 +50,7 @@ public class AdminAiProjectController {
      * @return 项目详情
      */
     @GetMapping("/get")
+    @SaCheckPermission(AI_PROJECT_READ)
     public CommonResult<AdminAiProjectRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(projectService.getProject(id));
     }
@@ -56,6 +62,7 @@ public class AdminAiProjectController {
      * @return 项目 ID
      */
     @PostMapping("/create")
+    @SaCheckPermission(AI_PROJECT_CREATE)
     public CommonResult<Long> create(@Valid @RequestBody AdminAiProjectCreateReqVO req) {
         return CommonResult.success(projectService.createProject(req));
     }
@@ -67,6 +74,7 @@ public class AdminAiProjectController {
      * @return 是否成功
      */
     @PutMapping("/update")
+    @SaCheckPermission(AI_PROJECT_UPDATE)
     public CommonResult<Boolean> update(@Valid @RequestBody AdminAiProjectUpdateReqVO req) {
         projectService.updateProject(req);
         return CommonResult.success(true);
@@ -79,6 +87,7 @@ public class AdminAiProjectController {
      * @return 是否成功
      */
     @PutMapping("/update-status")
+    @SaCheckPermission(AI_PROJECT_UPDATE_STATUS)
     public CommonResult<Boolean> updateStatus(@Valid @RequestBody AdminAiUpdateStatusReqVO req) {
         projectService.updateProjectStatus(req);
         return CommonResult.success(true);

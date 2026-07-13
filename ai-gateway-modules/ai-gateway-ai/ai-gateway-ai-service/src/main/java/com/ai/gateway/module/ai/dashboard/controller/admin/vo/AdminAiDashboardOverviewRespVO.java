@@ -15,6 +15,8 @@ public class AdminAiDashboardOverviewRespVO {
 
     /** 配置资源有效数与总数。 */
     private List<ResourceSummary> resources;
+    /** 系统用户规模。 */
+    private UserSummary users;
     /** 最近 24 小时调用摘要。 */
     private CallSummary callSummary;
     /** 最近 7 个自然日调用趋势。 */
@@ -36,6 +38,15 @@ public class AdminAiDashboardOverviewRespVO {
         /** 有效资源数。 */
         private Long available;
         /** 资源总数。 */
+        private Long total;
+    }
+
+    /** 系统用户规模统计。 */
+    @Data
+    public static class UserSummary {
+        /** 启用用户数。 */
+        private Long enabled;
+        /** 用户总数。 */
         private Long total;
     }
 

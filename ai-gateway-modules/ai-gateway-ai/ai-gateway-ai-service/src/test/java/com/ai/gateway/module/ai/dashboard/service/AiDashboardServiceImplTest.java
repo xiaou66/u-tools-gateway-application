@@ -3,6 +3,7 @@ package com.ai.gateway.module.ai.dashboard.service;
 import com.ai.gateway.module.ai.dashboard.controller.admin.vo.AdminAiDashboardOverviewRespVO;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryMapper;
 import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.CallSummaryRow;
+import com.ai.gateway.module.ai.dashboard.dal.mapper.AiDashboardQueryRows.UserSummaryRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -76,6 +77,22 @@ class AiDashboardServiceImplTest {
 
         assertEquals(new BigDecimal("0.7000"), result.getCallSummary().getSuccessRate());
         assertEquals(1L, result.getCallSummary().getUnknown());
+    }
+
+    /** Dashboard 同时返回启用用户数与用户总数，不引入角色或安全趋势。 */
+    @Test
+    void getOverview_shouldIncludeUserSummary() {
+        when(dashboardQueryMapper.selectCallSummary(any())).thenReturn(
+                callSummary(new CallCounts(0, 0, 0, 0)));
+        UserSummaryRow users = new UserSummaryRow();
+        users.setEnabled(4L);
+        users.setTotal(6L);
+        when(dashboardQueryMapper.selectUserSummary()).thenReturn(users);
+
+        AdminAiDashboardOverviewRespVO result = dashboardService.getOverview();
+
+        assertEquals(4L, result.getUsers().getEnabled());
+        assertEquals(6L, result.getUsers().getTotal());
     }
 
     /**

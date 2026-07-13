@@ -1,5 +1,9 @@
 package com.ai.gateway.module.system.user.controller.admin;
 
+import static com.ai.gateway.module.system.api.permission.SystemPermissionCodes.*;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.system.auth.support.SystemAuthSessionManager;
@@ -35,24 +39,28 @@ public class AdminSystemUserController {
 
     /** 分页查询用户。 */
     @GetMapping("/page")
+    @SaCheckPermission(SYSTEM_USER_READ)
     public CommonResult<PageResult<SystemUserRespVO>> page(@Valid SystemUserPageReqVO req) {
         return CommonResult.success(userService.pageUsers(req));
     }
 
     /** 查询用户详情。 */
     @GetMapping("/get")
+    @SaCheckPermission(SYSTEM_USER_READ)
     public CommonResult<SystemUserRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(userService.getUser(id));
     }
 
     /** 创建用户并一次性返回临时密码。 */
     @PostMapping("/create")
+    @SaCheckPermission(SYSTEM_USER_CREATE)
     public CommonResult<SystemUserCreateRespVO> create(@Valid @RequestBody SystemUserCreateReqVO req) {
         return CommonResult.success(userService.createUser(sessionManager.currentUserId(), req));
     }
 
     /** 更新用户展示资料。 */
     @PutMapping("/update")
+    @SaCheckPermission(SYSTEM_USER_UPDATE)
     public CommonResult<Boolean> update(@Valid @RequestBody SystemUserUpdateReqVO req) {
         userService.updateUser(sessionManager.currentUserId(), req);
         return CommonResult.success(true);
@@ -60,6 +68,7 @@ public class AdminSystemUserController {
 
     /** 启用或禁用用户。 */
     @PutMapping("/update-status")
+    @SaCheckPermission(SYSTEM_USER_UPDATE_STATUS)
     public CommonResult<Boolean> updateStatus(@Valid @RequestBody SystemUserUpdateStatusReqVO req) {
         userService.updateStatus(sessionManager.currentUserId(), req);
         return CommonResult.success(true);
@@ -67,12 +76,14 @@ public class AdminSystemUserController {
 
     /** 重置密码并一次性返回新临时密码。 */
     @PutMapping("/reset-password")
+    @SaCheckPermission(SYSTEM_USER_RESET_PASSWORD)
     public CommonResult<SystemUserCreateRespVO> resetPassword(@RequestParam("id") Long id) {
         return CommonResult.success(userService.resetPassword(sessionManager.currentUserId(), id));
     }
 
     /** 按授权版本整体替换用户角色集合。 */
     @PutMapping("/roles")
+    @SaCheckPermission(SYSTEM_USER_ASSIGN_ROLE)
     public CommonResult<Boolean> assignRoles(@Valid @RequestBody SystemUserAssignRolesReqVO req) {
         userService.assignRoles(sessionManager.currentUserId(), req);
         return CommonResult.success(true);

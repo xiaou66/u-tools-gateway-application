@@ -3,6 +3,9 @@ package com.ai.gateway.module.ai.mcp.token.service;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreateMcpAccessTokenReqVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppCreatedMcpAccessTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.controller.app.vo.AppMcpAccessTokenRespVO;
+import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.mcp.token.controller.admin.vo.AdminAiMcpTokenPageReqVO;
+import com.ai.gateway.module.ai.mcp.token.controller.admin.vo.AdminAiMcpTokenRespVO;
 import com.ai.gateway.module.ai.mcp.token.dal.dataobject.AiMcpAccessTokenDO;
 import com.ai.gateway.module.ai.mcp.token.dto.McpAccessContext;
 
@@ -36,6 +39,20 @@ public interface AiMcpAccessTokenService {
      * @param tokenId Token ID
      */
     void disableToken(Long userId, Long tokenId);
+
+    /**
+     * 批量禁用指定用户全部仍启用的 Token，供同步用户禁用事件调用。
+     *
+     * @param userId 用户 ID
+     * @return 实际受影响 Token 数量
+     */
+    long disableAllByUserId(Long userId);
+
+    /** 查询全部用户 Token 安全元数据分页。 */
+    PageResult<AdminAiMcpTokenRespVO> pageAll(AdminAiMcpTokenPageReqVO req);
+
+    /** 禁用任意用户 Token，不返回明文或哈希。 */
+    void disableAny(Long tokenId);
 
     /**
      * 删除用户自己的 Token。
