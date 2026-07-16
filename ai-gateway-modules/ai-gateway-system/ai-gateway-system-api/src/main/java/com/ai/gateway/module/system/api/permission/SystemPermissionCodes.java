@@ -10,6 +10,8 @@ import java.util.Set;
 public final class SystemPermissionCodes {
     /** 查看用户。 */
     public static final String SYSTEM_USER_READ = "system:user:read";
+    /** 读取用于下拉选择的精简用户选项。 */
+    public static final String SYSTEM_USER_READ_OPTIONS = "system:user:read-options";
     /** 创建用户。 */
     public static final String SYSTEM_USER_CREATE = "system:user:create";
     /** 更新用户资料。 */
@@ -107,7 +109,8 @@ public final class SystemPermissionCodes {
      * 全部固定权限码，只读集合用于契约校验和权限目录同步。
      */
     public static final Set<String> ALL = Set.of(
-            SYSTEM_USER_READ, SYSTEM_USER_CREATE, SYSTEM_USER_UPDATE, SYSTEM_USER_UPDATE_STATUS,
+            SYSTEM_USER_READ, SYSTEM_USER_READ_OPTIONS, SYSTEM_USER_CREATE, SYSTEM_USER_UPDATE,
+            SYSTEM_USER_UPDATE_STATUS,
             SYSTEM_USER_RESET_PASSWORD, SYSTEM_USER_ASSIGN_ROLE, SYSTEM_ROLE_READ, SYSTEM_ROLE_CREATE,
             SYSTEM_ROLE_UPDATE, SYSTEM_ROLE_UPDATE_STATUS, SYSTEM_ROLE_DELETE, SYSTEM_ROLE_ASSIGN_PERMISSION,
             SYSTEM_PERMISSION_READ, SYSTEM_AUDIT_READ, SYSTEM_AUDIT_CLEAR, AI_DASHBOARD_READ, AI_AUDIT_READ,

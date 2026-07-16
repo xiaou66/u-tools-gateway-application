@@ -44,7 +44,7 @@ class FlywayMigrationIntegrationTest {
             "ai:mcp-server:update-status", "ai:mcp-server:sync", "ai:mcp-server:delete");
     /** 审计员固定只读权限。 */
     private static final Set<String> AUDITOR_PERMISSIONS = Set.of(
-            "ai:dashboard:read", "ai:audit:read", "system:audit:read");
+            "ai:dashboard:read", "ai:audit:read", "system:audit:read", "system:user:read-options");
 
     /** 测试进程内的真实 PostgreSQL 实例。 */
     private static EmbeddedPostgres postgres;
@@ -89,13 +89,16 @@ class FlywayMigrationIntegrationTest {
      */
     @Test
     void migrations_shouldCreateFixedIdentityAndRolePermissionCatalog() throws SQLException {
-        assertEquals(7, migrationsExecuted);
+        assertEquals(8, migrationsExecuted);
         assertEquals(IDENTITY_TABLES, queryStrings(
                 "SELECT table_name FROM information_schema.tables "
                         + "WHERE table_schema = 'public' AND table_name IN "
                         + "('system_user', 'system_role', 'system_permission', "
                         + "'system_user_role', 'system_role_permission', 'system_operation_audit')"));
-        assertEquals(47, queryCount("SELECT COUNT(*) FROM system_permission"));
+        assertEquals(48, queryCount("SELECT COUNT(*) FROM system_permission"));
+        assertEquals(1, queryCount(
+                "SELECT COUNT(*) FROM system_permission WHERE code = 'system:user:read-options' "
+                        + "AND domain = 'system' AND resource = 'user' AND action = 'read-options'"));
         assertEquals(Set.of("super_admin", "config_admin", "auditor"),
                 queryStrings("SELECT code FROM system_role"));
         assertEquals(CONFIG_ADMIN_PERMISSIONS, permissionsOf("config_admin"));

@@ -16,7 +16,7 @@ class SystemPermissionCodesTest {
     @Test
     void all_shouldContainExactlyTheFixedPermissionCatalog() {
         Set<String> expected = Set.of(
-                "system:user:read", "system:user:create", "system:user:update",
+                "system:user:read", "system:user:read-options", "system:user:create", "system:user:update",
                 "system:user:update-status", "system:user:reset-password", "system:user:assign-role",
                 "system:role:read", "system:role:create", "system:role:update",
                 "system:role:update-status", "system:role:delete", "system:role:assign-permission",
