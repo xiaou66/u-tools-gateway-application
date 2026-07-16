@@ -144,6 +144,7 @@ class SystemIdentityHttpAcceptanceTest {
         replaceRolePermissions(admin.token(),
                 new RolePermissionChange(roleId, 1, List.of(permissions.read(), permissions.update())));
         assertBusinessCode(updateDisplayNameRequest(user.id(), "权限即时生效"), ordinary.token(), 0);
+        assertAuditFilterContracts(admin.token(), ordinary.token());
 
         CreatedMcpToken mcpToken = createMcpToken(ordinary.token());
         assertCredentialResponsesAreMetadataOnly(admin.token(), ordinary.token());
@@ -239,13 +240,45 @@ class SystemIdentityHttpAcceptanceTest {
 
     /** 创建不预置角色的普通用户，确保后续角色分配有独立审计证据。 */
     private CreatedUser createUser(String token) throws Exception {
+        return createUser(token, new UserCreateFixture(USERNAME, "验收普通用户", List.of()));
+    }
+
+    /** 按验收夹具创建用户，复用真实创建接口并读取一次性临时密码。 */
+    private CreatedUser createUser(String token, UserCreateFixture fixture) throws Exception {
         JsonNode data = assertBusinessCode(post("/admin/system/users/create")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("username", USERNAME, "displayName", "验收普通用户",
-                        "enabled", true, "roleIds", List.of()))), token, 0);
+                .content(json(Map.of("username", fixture.username(), "displayName", fixture.displayName(),
+                        "enabled", true, "roleIds", fixture.roleIds()))), token, 0);
         String temporaryPassword = data.path("temporaryPassword").asText();
         assertFalse(temporaryPassword.isBlank());
         return new CreatedUser(data.path("id").asLong(), temporaryPassword);
+    }
+
+    /** 验证审计员默认可读取事件与用户选项，普通业务角色不可访问。 */
+    private void assertAuditFilterContracts(String adminToken, String ordinaryToken) throws Exception {
+        Long auditorRoleId = jdbc.queryForObject(
+                "SELECT id FROM system_role WHERE normalized_code = 'auditor'", Long.class);
+        CreatedUser auditorUser = createUser(adminToken,
+                new UserCreateFixture("acceptance.auditor", "验收审计员", List.of(auditorRoleId)));
+        Session auditor = login("acceptance.auditor", auditorUser.temporaryPassword(), true);
+        changePassword(auditor.token(), auditorUser.temporaryPassword(), "Auditor#9264");
+
+        JsonNode eventOptions = assertBusinessCode(
+                get("/admin/system/audit-logs/event-options"), auditor.token(), 0);
+        assertTrue(eventOptions.toString().contains("PASSWORD_CHANGED"));
+        assertTrue(eventOptions.toString().contains("修改密码"));
+
+        JsonNode userOptions = assertBusinessCode(
+                get("/admin/system/users/options?pageNo=1&pageSize=20&keyword=acceptance"), auditor.token(), 0);
+        JsonNode firstOption = userOptions.path("list").get(0);
+        assertNotNull(firstOption);
+        assertEquals(3, firstOption.size());
+        assertTrue(firstOption.has("id"));
+        assertTrue(firstOption.has("username"));
+        assertTrue(firstOption.has("displayName"));
+
+        assertBusinessCode(get("/admin/system/users/options?pageNo=1&pageSize=20"), ordinaryToken, 403);
+        assertBusinessCode(get("/admin/system/audit-logs/event-options"), ordinaryToken, 403);
     }
 
     /** 把自定义角色显式分配给普通用户。 */
@@ -326,6 +359,7 @@ class SystemIdentityHttpAcceptanceTest {
         String response = perform(
                 get("/admin/system/audit-logs/page?pageNo=1&pageSize=100"), sessions.admin().token());
         JsonNode records = objectMapper.readTree(response).path("data").path("list");
+        records.forEach(record -> assertNotNull(record.get("eventName"), "审计分页缺少 eventName"));
         Set<String> eventTypes = new HashSet<>();
         records.forEach(record -> eventTypes.add(record.path("eventType").asText()));
         assertTrue(eventTypes.containsAll(Set.of("LOGIN_SUCCEEDED", "PASSWORD_CHANGED", "USER_CREATED",
@@ -466,6 +500,10 @@ class SystemIdentityHttpAcceptanceTest {
 
     /** 普通用户创建结果，临时密码只在当前测试实例内存中保存。 */
     private record CreatedUser(Long id, String temporaryPassword) {
+    }
+
+    /** 用户创建夹具，避免验收辅助方法暴露过多位置参数。 */
+    private record UserCreateFixture(String username, String displayName, List<Long> roleIds) {
     }
 
     /** MCP Token 创建结果，明文只在当前测试实例内存中保存。 */
