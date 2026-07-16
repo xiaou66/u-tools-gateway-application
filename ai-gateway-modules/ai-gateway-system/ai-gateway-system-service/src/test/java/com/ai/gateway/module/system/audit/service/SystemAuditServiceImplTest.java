@@ -2,10 +2,13 @@ package com.ai.gateway.module.system.audit.service;
 
 import com.ai.gateway.framework.common.exception.ServiceException;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditPageReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditRespVO;
 import com.ai.gateway.module.system.audit.dal.dataobject.SystemOperationAuditDO;
 import com.ai.gateway.module.system.auth.support.SystemPasswordService;
 import com.ai.gateway.module.system.permission.service.SystemAuthorizationQueryService;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 /**
@@ -87,6 +91,32 @@ class SystemAuditServiceImplTest {
         assertEquals("{\"before\":{\"displayName\":\"旧角色\",\"description\":\"旧描述\"},"
                         + "\"after\":{\"displayName\":\"新角色\",\"description\":\"新描述\"}}",
                 captor.getValue().getChangeSummary());
+    }
+
+    /** 分页响应必须由唯一事件目录补充中文名称。 */
+    @Test
+    void page_shouldReturnCatalogEventName() {
+        SystemOperationAuditDO audit = new SystemOperationAuditDO();
+        audit.setId(9L);
+        audit.setEventType(SystemAuditEventTypes.PASSWORD_CHANGED);
+        Page<SystemOperationAuditDO> page = new Page<>(1, 20);
+        page.setRecords(List.of(audit));
+        page.setTotal(1);
+        when(repository.page(any())).thenReturn(page);
+
+        SystemAuditRespVO response = auditService.page(new SystemAuditPageReqVO()).getList().get(0);
+
+        assertEquals("修改密码", response.getEventName());
+    }
+
+    /** 未登记事件必须在写入仓库前被拒绝。 */
+    @Test
+    void record_shouldRejectUnregisteredEventBeforeInsert() {
+        SystemAuditCommand command = new SystemAuditCommand();
+        command.setEventType("UNKNOWN_EVENT");
+
+        assertThrows(IllegalStateException.class, () -> auditService.record(command));
+        verify(repository, never()).insert(any());
     }
 
     /** 清空审计必须验证超级管理员当前密码。 */

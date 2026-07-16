@@ -7,6 +7,7 @@ package com.ai.gateway.module.system.audit.service;
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditEventOptionRespVO;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditPageReqVO;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditRespVO;
 import com.ai.gateway.module.system.audit.dal.dataobject.SystemOperationAuditDO;
@@ -55,6 +56,7 @@ public class SystemAuditServiceImpl implements SystemAuditService {
     /** 写入审计；摘要序列化或数据库失败都向调用方抛出。 */
     @Override
     public void record(SystemAuditCommand command) {
+        SystemAuditEventCatalog.labelOf(command.getEventType());
         enrichOperatorSnapshot(command);
         repository.insert(toDataObject(command));
     }
@@ -81,6 +83,17 @@ public class SystemAuditServiceImpl implements SystemAuditService {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "系统审计记录不存在");
         }
         return toResponse(audit);
+    }
+
+    /** 按固定业务顺序返回后端唯一事件目录。 */
+    @Override
+    public List<SystemAuditEventOptionRespVO> listEventOptions() {
+        return SystemAuditEventCatalog.options().stream().map(definition -> {
+            SystemAuditEventOptionRespVO response = new SystemAuditEventOptionRespVO();
+            response.setValue(definition.value());
+            response.setLabel(definition.label());
+            return response;
+        }).toList();
     }
 
     /**
@@ -174,6 +187,7 @@ public class SystemAuditServiceImpl implements SystemAuditService {
         SystemAuditRespVO response = new SystemAuditRespVO();
         response.setId(audit.getId());
         response.setEventType(audit.getEventType());
+        response.setEventName(SystemAuditEventCatalog.labelOf(audit.getEventType()));
         response.setOperatorUserId(audit.getOperatorUserId());
         response.setOperatorDisplaySnapshot(audit.getOperatorDisplaySnapshot());
         response.setTargetType(audit.getTargetType());

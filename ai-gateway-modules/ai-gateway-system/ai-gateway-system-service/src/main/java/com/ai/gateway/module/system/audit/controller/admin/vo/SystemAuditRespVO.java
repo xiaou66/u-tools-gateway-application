@@ -11,6 +11,8 @@ public class SystemAuditRespVO {
     private Long id;
     /** 事件类型。 */
     private String eventType;
+    /** 事件中文名称。 */
+    private String eventName;
     /** 操作者用户 ID。 */
     private Long operatorUserId;
     /** 操作者展示快照。 */

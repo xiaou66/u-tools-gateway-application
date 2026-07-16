@@ -8,6 +8,7 @@ import cn.dev33.satoken.annotation.SaCheckRole;
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditClearReqVO;
+import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditEventOptionRespVO;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditPageReqVO;
 import com.ai.gateway.module.system.audit.controller.admin.vo.SystemAuditRespVO;
 import com.ai.gateway.module.system.audit.service.SystemAuditService;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /** 后台系统审计接口，提供分页、详情和高风险清空操作。 */
 @RestController
@@ -44,6 +47,13 @@ public class AdminSystemAuditController {
     @SaCheckPermission(SYSTEM_AUDIT_READ)
     public CommonResult<SystemAuditRespVO> get(@RequestParam("id") Long id) {
         return CommonResult.success(auditService.get(id));
+    }
+
+    /** 查询全部稳定事件选项。 */
+    @GetMapping("/event-options")
+    @SaCheckPermission(SYSTEM_AUDIT_READ)
+    public CommonResult<List<SystemAuditEventOptionRespVO>> eventOptions() {
+        return CommonResult.success(auditService.listEventOptions());
     }
 
     /** 二次认证后清空系统审计并留下新的清空证据。 */
