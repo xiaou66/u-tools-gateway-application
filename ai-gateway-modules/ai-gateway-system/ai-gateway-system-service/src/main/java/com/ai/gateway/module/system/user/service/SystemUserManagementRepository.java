@@ -8,6 +8,7 @@ import com.ai.gateway.module.system.user.dal.dataobject.SystemUserRoleDO;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserMapper;
 import com.ai.gateway.module.system.user.dal.mapper.SystemUserRoleMapper;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionPageReqVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -66,6 +67,17 @@ public class SystemUserManagementRepository {
                         .like(SystemUserDO::getUsername, req.getKeyword())
                         .or().like(SystemUserDO::getDisplayName, req.getKeyword()))
                 .orderByDesc(SystemUserDO::getCreateTime);
+        return userMapper.selectPage(new Page<>(req.getPageNo(), req.getPageSize()), query);
+    }
+
+    /** 分页读取用于受控下拉的全部用户，不附加启用状态语义。 */
+    public Page<SystemUserDO> pageUserOptions(SystemUserOptionPageReqVO req) {
+        LambdaQueryWrapper<SystemUserDO> query = new LambdaQueryWrapper<SystemUserDO>()
+                .and(req.getKeyword() != null && !req.getKeyword().isBlank(), wrapper -> wrapper
+                        .like(SystemUserDO::getUsername, req.getKeyword())
+                        .or().like(SystemUserDO::getDisplayName, req.getKeyword()))
+                .orderByDesc(SystemUserDO::getCreateTime)
+                .orderByDesc(SystemUserDO::getId);
         return userMapper.selectPage(new Page<>(req.getPageNo(), req.getPageSize()), query);
     }
 

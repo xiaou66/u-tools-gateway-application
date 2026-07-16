@@ -17,6 +17,8 @@ import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionRespVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserPageReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserRespVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateReqVO;
@@ -73,6 +75,13 @@ public class SystemUserServiceImpl implements SystemUserService {
     public PageResult<SystemUserRespVO> pageUsers(SystemUserPageReqVO req) {
         Page<SystemUserDO> page = repository.pageUsers(req);
         return new PageResult<>(page.getRecords().stream().map(this::toResponse).toList(), page.getTotal());
+    }
+
+    /** 分页读取不包含管理字段和角色查询的用户选项。 */
+    @Override
+    public PageResult<SystemUserOptionRespVO> pageUserOptions(SystemUserOptionPageReqVO req) {
+        Page<SystemUserDO> page = repository.pageUserOptions(req);
+        return new PageResult<>(page.getRecords().stream().map(this::toOptionResponse).toList(), page.getTotal());
     }
 
     /** 查询用户详情，不返回密码摘要。 */
@@ -312,6 +321,15 @@ public class SystemUserServiceImpl implements SystemUserService {
         response.setRoleIds(repository.findRoleIds(user.getId()));
         response.setLastLoginTime(user.getLastLoginTime());
         response.setCreateTime(user.getCreateTime());
+        return response;
+    }
+
+    /** 转换不包含管理字段的用户选项。 */
+    private SystemUserOptionRespVO toOptionResponse(SystemUserDO user) {
+        SystemUserOptionRespVO response = new SystemUserOptionRespVO();
+        response.setId(user.getId());
+        response.setUsername(user.getUsername());
+        response.setDisplayName(user.getDisplayName());
         return response;
     }
 

@@ -10,10 +10,13 @@ import com.ai.gateway.module.system.role.dal.dataobject.SystemRoleDO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionRespVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateStatusReqVO;
 import com.ai.gateway.module.system.user.dal.dataobject.SystemUserDO;
 import com.ai.gateway.module.system.user.support.SystemAfterCommitExecutor;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -63,6 +66,28 @@ class SystemUserServiceImplTest {
         userService = new SystemUserServiceImpl(repository, passwordService, sessionManager);
         userService.setAuditService(auditService);
         userService.setAfterCommitExecutor(afterCommitExecutor);
+    }
+
+    /** 用户选项分页只返回选择所需字段，不读取角色或管理状态。 */
+    @Test
+    void pageUserOptions_shouldReturnOnlySelectionFields() {
+        SystemUserDO user = user(8L, false, 2);
+        user.setUsername("member");
+        user.setDisplayName("成员");
+        Page<SystemUserDO> page = new Page<>(1, 20);
+        page.setRecords(List.of(user));
+        page.setTotal(1);
+        SystemUserOptionPageReqVO req = new SystemUserOptionPageReqVO();
+        req.setPageNo(1);
+        req.setPageSize(20);
+        when(repository.pageUserOptions(req)).thenReturn(page);
+
+        SystemUserOptionRespVO option = userService.pageUserOptions(req).getList().get(0);
+
+        assertEquals(8L, option.getId());
+        assertEquals("member", option.getUsername());
+        assertEquals("成员", option.getDisplayName());
+        verify(repository, never()).findRoleIds(any());
     }
 
     /**

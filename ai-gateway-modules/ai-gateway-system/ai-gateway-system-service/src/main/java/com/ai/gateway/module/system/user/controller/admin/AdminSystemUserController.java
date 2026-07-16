@@ -10,6 +10,8 @@ import com.ai.gateway.module.system.auth.support.SystemAuthSessionManager;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserAssignRolesReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserCreateRespVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionPageReqVO;
+import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserOptionRespVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserPageReqVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserRespVO;
 import com.ai.gateway.module.system.user.controller.admin.vo.SystemUserUpdateReqVO;
@@ -42,6 +44,13 @@ public class AdminSystemUserController {
     @SaCheckPermission(SYSTEM_USER_READ)
     public CommonResult<PageResult<SystemUserRespVO>> page(@Valid SystemUserPageReqVO req) {
         return CommonResult.success(userService.pageUsers(req));
+    }
+
+    /** 分页查询精简用户选项。 */
+    @GetMapping("/options")
+    @SaCheckPermission(SYSTEM_USER_READ_OPTIONS)
+    public CommonResult<PageResult<SystemUserOptionRespVO>> options(@Valid SystemUserOptionPageReqVO req) {
+        return CommonResult.success(userService.pageUserOptions(req));
     }
 
     /** 查询用户详情。 */
