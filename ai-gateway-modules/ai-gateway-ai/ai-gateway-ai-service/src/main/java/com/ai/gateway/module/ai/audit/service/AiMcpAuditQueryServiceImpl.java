@@ -2,6 +2,8 @@ package com.ai.gateway.module.ai.audit.service;
 
 import com.ai.gateway.framework.common.exception.enums.GlobalErrorCodeConstants;
 import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionsReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditPageReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO;
 import com.ai.gateway.module.ai.audit.dal.mapper.AiMcpAuditLogMapper;
@@ -21,6 +23,9 @@ import static com.ai.gateway.framework.common.exception.ServiceExceptionHelper.e
 @Service
 @RequiredArgsConstructor
 public class AiMcpAuditQueryServiceImpl implements AiMcpAuditQueryService {
+
+    /** 候选接口允许的最大页大小，避免关键词为空时返回过大的响应。 */
+    private static final int MAX_FILTER_OPTION_PAGE_SIZE = 50;
 
     private static final Set<String> RESULT_STATUSES = Set.of(
             AiMcpAuditService.STATUS_SUCCESS,
@@ -45,6 +50,25 @@ public class AiMcpAuditQueryServiceImpl implements AiMcpAuditQueryService {
     }
 
     /**
+     * 只从审计历史读取候选，避免当前资源列表遗漏已改名或已删除的历史值。
+     */
+    @Override
+    public PageResult<AdminAiMcpAuditFilterOptionRespVO> filterOptions(
+            AdminAiMcpAuditFilterOptionsReqVO req) {
+        validateFilterOptions(req);
+        Page<AdminAiMcpAuditFilterOptionRespVO> page = new Page<>(req.getPageNo(), req.getPageSize());
+        Page<AdminAiMcpAuditFilterOptionRespVO> result = switch (req.getField()) {
+            case "project" -> auditLogMapper.selectProjectFilterOptions(page, req);
+            case "scenario" -> auditLogMapper.selectScenarioFilterOptions(page, req);
+            case "token" -> auditLogMapper.selectTokenFilterOptions(page, req);
+            case "server" -> auditLogMapper.selectServerFilterOptions(page, req);
+            case "tool" -> auditLogMapper.selectToolFilterOptions(page, req);
+            default -> throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "审计筛选字段不合法");
+        };
+        return new PageResult<>(result.getRecords(), result.getTotal());
+    }
+
+    /**
      * 查询详情并保持删除 Token 后的历史可读性。
      */
     @Override
@@ -64,6 +88,17 @@ public class AiMcpAuditQueryServiceImpl implements AiMcpAuditQueryService {
             throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "开始时间不能晚于结束时间");
         }
         validateOption(req.getResultStatus(), RESULT_STATUSES, "调用结果状态不合法");
+        validateOption(req.getToolSource(), TOOL_SOURCES, "工具来源不合法");
+    }
+
+    /** 校验候选请求边界，避免非法字段和超大分页进入动态查询分支。 */
+    private void validateFilterOptions(AdminAiMcpAuditFilterOptionsReqVO req) {
+        if (!StringUtils.hasText(req.getField())) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "审计筛选字段不能为空");
+        }
+        if (req.getPageSize() > MAX_FILTER_OPTION_PAGE_SIZE) {
+            throw exception(GlobalErrorCodeConstants.BAD_REQUEST, "审计筛选候选分页过大");
+        }
         validateOption(req.getToolSource(), TOOL_SOURCES, "工具来源不合法");
     }
 

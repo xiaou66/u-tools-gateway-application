@@ -1,6 +1,8 @@
 package com.ai.gateway.module.ai.audit.dal.mapper;
 
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditPageReqVO;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionsReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO;
 import com.ai.gateway.module.ai.audit.dal.dataobject.AiMcpAuditLogDO;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
@@ -35,4 +37,29 @@ public interface AiMcpAuditLogMapper extends BaseMapper<AiMcpAuditLogDO> {
      * @return 审计摘要，不存在时返回 null
      */
     AdminAiMcpAuditRespVO selectAuditById(@Param("id") Long id);
+
+    /** 查询 Project 历史筛选候选。 */
+    Page<AdminAiMcpAuditFilterOptionRespVO> selectProjectFilterOptions(
+            Page<AdminAiMcpAuditFilterOptionRespVO> page,
+            @Param("req") AdminAiMcpAuditFilterOptionsReqVO req);
+
+    /** 查询 Scenario 历史筛选候选。 */
+    Page<AdminAiMcpAuditFilterOptionRespVO> selectScenarioFilterOptions(
+            Page<AdminAiMcpAuditFilterOptionRespVO> page,
+            @Param("req") AdminAiMcpAuditFilterOptionsReqVO req);
+
+    /** 查询 Token 历史筛选候选。 */
+    Page<AdminAiMcpAuditFilterOptionRespVO> selectTokenFilterOptions(
+            Page<AdminAiMcpAuditFilterOptionRespVO> page,
+            @Param("req") AdminAiMcpAuditFilterOptionsReqVO req);
+
+    /** 查询 MCP Server 历史筛选候选。 */
+    Page<AdminAiMcpAuditFilterOptionRespVO> selectServerFilterOptions(
+            Page<AdminAiMcpAuditFilterOptionRespVO> page,
+            @Param("req") AdminAiMcpAuditFilterOptionsReqVO req);
+
+    /** 查询工具历史筛选候选。 */
+    Page<AdminAiMcpAuditFilterOptionRespVO> selectToolFilterOptions(
+            Page<AdminAiMcpAuditFilterOptionRespVO> page,
+            @Param("req") AdminAiMcpAuditFilterOptionsReqVO req);
 }

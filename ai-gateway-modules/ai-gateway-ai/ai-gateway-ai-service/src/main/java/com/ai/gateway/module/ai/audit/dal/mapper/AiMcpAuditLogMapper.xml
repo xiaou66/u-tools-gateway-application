@@ -70,4 +70,107 @@
         LEFT JOIN ai_mcp_access_token t ON t.id = l.token_id
         WHERE l.id = #{id}
     </select>
+
+    <select id="selectProjectFilterOptions"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO">
+        SELECT l.project_key AS value,
+               COALESCE(NULLIF(p.display_name, ''), p.name, l.project_key) AS label,
+               (p.id IS NULL) AS deleted,
+               MAX(l.create_time) AS last_seen_at
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_project p ON p.key = l.project_key
+        WHERE l.project_key IS NOT NULL
+          AND l.project_key != ''
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (l.project_key ILIKE CONCAT('%', #{req.keyword}, '%')
+                 OR p.name ILIKE CONCAT('%', #{req.keyword}, '%')
+                 OR p.display_name ILIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        GROUP BY l.project_key, p.id, p.display_name, p.name
+        ORDER BY last_seen_at DESC, value ASC
+    </select>
+
+    <select id="selectScenarioFilterOptions"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO">
+        SELECT l.scenario_key AS value,
+               COALESCE(NULLIF(s.name, ''), l.scenario_key) AS label,
+               (s.id IS NULL) AS deleted,
+               MAX(l.create_time) AS last_seen_at
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_scenario s ON s.key = l.scenario_key
+        WHERE l.scenario_key IS NOT NULL
+          AND l.scenario_key != ''
+        <if test="req.projectKey != null and req.projectKey != ''">
+            AND l.project_key = #{req.projectKey}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (l.scenario_key ILIKE CONCAT('%', #{req.keyword}, '%')
+                 OR s.name ILIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        GROUP BY l.scenario_key, s.id, s.name
+        ORDER BY last_seen_at DESC, value ASC
+    </select>
+
+    <select id="selectTokenFilterOptions"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO">
+        SELECT CAST(l.token_id AS VARCHAR) AS value,
+               COALESCE(NULLIF(t.name, ''), CONCAT('已删除 Token #', l.token_id)) AS label,
+               (t.id IS NULL) AS deleted,
+               MAX(l.create_time) AS last_seen_at
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_mcp_access_token t ON t.id = l.token_id
+        WHERE l.token_id IS NOT NULL
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (CAST(l.token_id AS VARCHAR) ILIKE CONCAT('%', #{req.keyword}, '%')
+                 OR t.name ILIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        GROUP BY l.token_id, t.id, t.name
+        ORDER BY last_seen_at DESC, value ASC
+    </select>
+
+    <select id="selectServerFilterOptions"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO">
+        SELECT l.server_key AS value,
+               COALESCE(NULLIF(s.name, ''), CONCAT('已删除 MCP Server（', l.server_key, '）')) AS label,
+               (s.id IS NULL) AS deleted,
+               MAX(l.create_time) AS last_seen_at
+        FROM ai_mcp_audit_log l
+        LEFT JOIN ai_mcp_server s ON s.key = l.server_key
+        WHERE l.server_key IS NOT NULL
+          AND l.server_key != ''
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (l.server_key ILIKE CONCAT('%', #{req.keyword}, '%')
+                 OR s.name ILIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        GROUP BY l.server_key, s.id, s.name
+        ORDER BY last_seen_at DESC, value ASC
+    </select>
+
+    <select id="selectToolFilterOptions"
+            resultType="com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO">
+        SELECT l.tool_name AS value,
+               l.tool_name AS label,
+               FALSE AS deleted,
+               MAX(l.create_time) AS last_seen_at
+        FROM ai_mcp_audit_log l
+        WHERE l.tool_name IS NOT NULL
+          AND l.tool_name != ''
+        <if test="req.projectKey != null and req.projectKey != ''">
+            AND l.project_key = #{req.projectKey}
+        </if>
+        <if test="req.scenarioKey != null and req.scenarioKey != ''">
+            AND l.scenario_key = #{req.scenarioKey}
+        </if>
+        <if test="req.toolSource != null and req.toolSource != ''">
+            AND l.tool_source = #{req.toolSource}
+        </if>
+        <if test="req.serverKey != null and req.serverKey != ''">
+            AND l.server_key = #{req.serverKey}
+        </if>
+        <if test="req.keyword != null and req.keyword != ''">
+            AND l.tool_name ILIKE CONCAT('%', #{req.keyword}, '%')
+        </if>
+        GROUP BY l.tool_name
+        ORDER BY last_seen_at DESC, value ASC
+    </select>
 </mapper>

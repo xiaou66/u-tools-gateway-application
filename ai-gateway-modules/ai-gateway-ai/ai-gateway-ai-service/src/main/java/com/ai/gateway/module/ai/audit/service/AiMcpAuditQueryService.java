@@ -1,6 +1,8 @@
 package com.ai.gateway.module.ai.audit.service;
 
 import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionsReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditPageReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO;
 
@@ -16,6 +18,14 @@ public interface AiMcpAuditQueryService {
      * @return 审计摘要分页
      */
     PageResult<AdminAiMcpAuditRespVO> page(AdminAiMcpAuditPageReqVO req);
+
+    /**
+     * 按审计历史分页查询筛选候选。
+     *
+     * @param req 候选字段、关键词和联动条件
+     * @return 安全筛选候选分页
+     */
+    PageResult<AdminAiMcpAuditFilterOptionRespVO> filterOptions(AdminAiMcpAuditFilterOptionsReqVO req);
 
     /**
      * 查询单条审计详情。

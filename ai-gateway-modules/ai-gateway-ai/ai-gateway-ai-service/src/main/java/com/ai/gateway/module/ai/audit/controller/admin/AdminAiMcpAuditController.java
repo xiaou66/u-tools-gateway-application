@@ -6,6 +6,8 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 
 import com.ai.gateway.framework.common.pojo.CommonResult;
 import com.ai.gateway.framework.common.pojo.PageResult;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionRespVO;
+import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditFilterOptionsReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditPageReqVO;
 import com.ai.gateway.module.ai.audit.controller.admin.vo.AdminAiMcpAuditRespVO;
 import com.ai.gateway.module.ai.audit.service.AiMcpAuditQueryService;
@@ -33,6 +35,16 @@ public class AdminAiMcpAuditController {
     @SaCheckPermission(AI_AUDIT_READ)
     public CommonResult<PageResult<AdminAiMcpAuditRespVO>> page(@Valid AdminAiMcpAuditPageReqVO req) {
         return CommonResult.success(auditQueryService.page(req));
+    }
+
+    /**
+     * 按审计历史分页查询筛选候选，不复用资源管理列表权限。
+     */
+    @GetMapping("/filter-options")
+    @SaCheckPermission(AI_AUDIT_READ)
+    public CommonResult<PageResult<AdminAiMcpAuditFilterOptionRespVO>> filterOptions(
+            @Valid AdminAiMcpAuditFilterOptionsReqVO req) {
+        return CommonResult.success(auditQueryService.filterOptions(req));
     }
 
     /**
